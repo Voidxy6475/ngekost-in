@@ -958,7 +958,7 @@ export default function HalamanManajemenKamar({ onNavigate }) {
   // ============================================================================
   // STATE
   // ============================================================================
-  const [rooms, setRooms] = useState(INITIAL_ROOMS);
+  const [rooms, setRooms] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [floorFilter, setFloorFilter] = useState("all");
@@ -1091,7 +1091,7 @@ export default function HalamanManajemenKamar({ onNavigate }) {
       const res = await api.deleteRoom(roomId);
       setRooms((prev) => prev.filter((r) => r.id !== roomId));
       setModalHapus(null);
-      showToast(res.message || "Kamar berhasil dihapus dari MongoDB.");
+      showToast(res.message || "Kamar berhasil dihapus.");
     } catch (err) {
       showToast(err.message || "Gagal menghapus kamar.");
     }

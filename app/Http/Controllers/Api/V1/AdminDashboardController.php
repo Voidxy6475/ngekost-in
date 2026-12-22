@@ -117,14 +117,28 @@ class AdminDashboardController extends Controller
     public function financeRecap(Request $request): JsonResponse
     {
         $query = Transaction::query();
-        $transactions = $query->orderBy('createdAt', 'desc')->get();
+        $allTransactions = $query->orderBy('createdAt', 'desc')->get();
 
+        // Filter period for summary KPI (Total Pendapatan, Tertunggak, Transaksi)
+        $period = strtolower((string) $request->input('period', '6m'));
+        $periodStart = match ($period) {
+            'month', 'bulan_ini' => now()->startOfMonth(),
+            '3m', '3_bulan' => now()->subMonths(2)->startOfMonth(),
+            'year', 'tahun_ini', '1y' => now()->startOfYear(),
+            default => now()->subMonths(5)->startOfMonth(), // 6m
+        };
+
+        $transactions = $allTransactions;
         if ($request->filled('start_date')) {
             $start = strtotime((string) $request->input('start_date'));
             if ($start) {
                 $transactions = $transactions->filter(fn (Transaction $t) => ($t->paid_at ?? $t->createdAt)?->getTimestamp() >= $start)->values();
             }
+        } elseif ($request->filled('period')) {
+            $startTs = $periodStart->getTimestamp();
+            $transactions = $transactions->filter(fn (Transaction $t) => ($t->paid_at ?? $t->createdAt)?->getTimestamp() >= $startTs)->values();
         }
+
         if ($request->filled('end_date')) {
             $end = strtotime((string) $request->input('end_date').' 23:59:59');
             if ($end) {
@@ -133,50 +147,111 @@ class AdminDashboardController extends Controller
         }
 
         $paid = $transactions->where('status', 'Lunas');
+        $overdue = $transactions->whereIn('status', ['Belum Bayar', 'Menunggu Verifikasi']);
         $totalIncome = (int) $paid->sum('amount');
-        $totalPending = (int) $transactions->where('status', 'Menunggu Verifikasi')->sum('amount');
+        $totalPending = (int) $overdue->sum('amount');
         $totalExpenses = (int) MaintenanceReport::sum('cost');
 
-        // Build last 6 months chart data
-        $chartData = [];
+        // Build chart buckets dynamically based on chart_range
+        $chartRange = strtolower((string) $request->input('chart_range', '6m'));
+        $allPaid = $allTransactions->where('status', 'Lunas');
         $buckets = [];
-        for ($i = 5; $i >= 0; $i--) {
-            $dt = now()->subMonths($i);
-            $key = $dt->format('Y-m');
-            $buckets[$key] = [
-                'month' => $i === 0 ? $dt->translatedFormat('M').' (Kini)' : $dt->translatedFormat('M'),
-                'amount' => 0,
-                'isActive' => $i === 0,
+
+        if ($chartRange === 'month' || $chartRange === 'bulan_ini') {
+            // 4 weeks in the current month
+            $monthStart = now()->startOfMonth();
+            $daysInMonth = now()->daysInMonth;
+            $weekRanges = [
+                [1, 7, 'Mgg 1'],
+                [8, 14, 'Mgg 2'],
+                [15, 21, 'Mgg 3'],
+                [22, $daysInMonth, 'Mgg 4'],
             ];
+            $currentDay = (int) now()->format('j');
+            foreach ($weekRanges as [$dStart, $dEnd, $label]) {
+                $buckets[] = [
+                    'key' => $dStart.'-'.$dEnd,
+                    'month' => $label,
+                    'amount' => 0,
+                    'isActive' => $currentDay >= $dStart && $currentDay <= $dEnd,
+                    'start_ts' => $monthStart->copy()->day($dStart)->startOfDay()->getTimestamp(),
+                    'end_ts' => $monthStart->copy()->day($dEnd)->endOfDay()->getTimestamp(),
+                ];
+            }
+
+            foreach ($allPaid as $t) {
+                $dt = $t->paid_at ?? $t->createdAt;
+                if (! $dt) {
+                    continue;
+                }
+                $ts = $dt->getTimestamp();
+                foreach ($buckets as &$b) {
+                    if ($ts >= $b['start_ts'] && $ts <= $b['end_ts']) {
+                        $b['amount'] += (int) $t->amount;
+                        break;
+                    }
+                }
+                unset($b);
+            }
+        } else {
+            $monthCount = match ($chartRange) {
+                '3m', '3_bulan' => 3,
+                'year', '1y', '1_tahun' => 12,
+                default => 6,
+            };
+
+            $bucketMap = [];
+            for ($i = $monthCount - 1; $i >= 0; $i--) {
+                $dt = now()->subMonths($i);
+                $key = $dt->format('Y-m');
+                $bucketMap[$key] = [
+                    'key' => $key,
+                    'month' => $i === 0 ? $dt->translatedFormat('M').' (Kini)' : $dt->translatedFormat('M'),
+                    'amount' => 0,
+                    'isActive' => $i === 0,
+                ];
+            }
+
+            foreach ($allPaid as $t) {
+                $dt = $t->paid_at ?? $t->createdAt;
+                if (! $dt) {
+                    continue;
+                }
+                $key = $dt->format('Y-m');
+                if (isset($bucketMap[$key])) {
+                    $bucketMap[$key]['amount'] += (int) $t->amount;
+                }
+            }
+
+            $buckets = array_values($bucketMap);
         }
 
-        foreach ($paid as $t) {
-            $dt = $t->paid_at ?? $t->createdAt;
-            if (! $dt) {
-                continue;
-            }
-            $key = $dt->format('Y-m');
-            if (isset($buckets[$key])) {
-                $buckets[$key]['amount'] += (int) $t->amount;
-            }
-        }
+        $rawMax = max(0, ...array_column($buckets, 'amount'));
+        $chartMax = $this->niceChartMax($rawMax);
 
-        $maxVal = max(1, max(array_column($buckets, 'amount')));
+        $chartData = [];
         foreach ($buckets as $b) {
-            $ratio = $b['amount'] > 0 ? max(0.18, $b['amount'] / $maxVal) : 0.1;
-            $barHeight = (int) round(170 * $ratio);
-            $barY = 210 - $barHeight;
+            $amount = (int) $b['amount'];
+            $percent = $chartMax > 0 && $amount > 0
+                ? max(4, (int) round(($amount / $chartMax) * 100))
+                : 0;
             $chartData[] = [
                 'month' => $b['month'],
-                'amount' => $b['amount'],
-                'value' => $b['amount'] >= 1000000
-                    ? number_format($b['amount'] / 1000000, 1).'M'
-                    : ($b['amount'] >= 1000 ? number_format($b['amount'] / 1000, 0).'K' : '0'),
-                'barHeight' => $barHeight,
-                'barY' => $barY,
-                'isActive' => $b['isActive'],
+                'amount' => $amount,
+                'value' => $this->formatShortRupiah($amount),
+                'full_value' => 'Rp '.number_format($amount, 0, ',', '.'),
+                'percent' => $percent,
+                'isActive' => (bool) $b['isActive'],
             ];
         }
+
+        $yTicks = [
+            ['label' => $this->formatShortRupiah($chartMax), 'value' => $chartMax],
+            ['label' => $this->formatShortRupiah((int) round($chartMax * 0.75)), 'value' => (int) round($chartMax * 0.75)],
+            ['label' => $this->formatShortRupiah((int) round($chartMax * 0.5)), 'value' => (int) round($chartMax * 0.5)],
+            ['label' => $this->formatShortRupiah((int) round($chartMax * 0.25)), 'value' => (int) round($chartMax * 0.25)],
+            ['label' => 'Rp 0', 'value' => 0],
+        ];
 
         return response()->json([
             'success' => true,
@@ -187,13 +262,55 @@ class AdminDashboardController extends Controller
                     'total_expenses' => $totalExpenses,
                     'net_balance' => $totalIncome - $totalExpenses,
                     'paid_count' => $paid->count(),
+                    'pending_count' => $overdue->count(),
                     'manual_pending_count' => $transactions->where('payment_method', 'manual')->where('status', 'Menunggu Verifikasi')->count(),
                     'total_count' => $transactions->count(),
                 ],
                 'chart_data' => $chartData,
+                'chart_ticks' => $yTicks,
+                'chart_max' => $chartMax,
                 'transactions' => $transactions->map(fn (Transaction $t) => $t->toApiArray())->values(),
             ],
         ]);
+    }
+
+    private function formatShortRupiah(int $amount): string
+    {
+        if ($amount >= 1_000_000_000) {
+            $val = $amount / 1_000_000_000;
+
+            return 'Rp '.rtrim(rtrim(number_format($val, 1, ',', '.'), '0'), ',').'M';
+        }
+        if ($amount >= 1_000_000) {
+            $val = $amount / 1_000_000;
+
+            return 'Rp '.rtrim(rtrim(number_format($val, 1, ',', '.'), '0'), ',').'jt';
+        }
+        if ($amount >= 1_000) {
+            $val = $amount / 1_000;
+
+            return 'Rp '.number_format($val, 0, ',', '.').'rb';
+        }
+
+        return 'Rp 0';
+    }
+
+    private function niceChartMax(int $maxAmount): int
+    {
+        if ($maxAmount <= 0) {
+            return 1_000_000;
+        }
+        $magnitude = (int) pow(10, floor(log10($maxAmount)));
+        $normalized = $maxAmount / $magnitude;
+        $nice = match (true) {
+            $normalized <= 1 => 1,
+            $normalized <= 2 => 2,
+            $normalized <= 2.5 => 2.5,
+            $normalized <= 5 => 5,
+            default => 10,
+        };
+
+        return (int) ceil($nice * $magnitude);
     }
 
     public function exportFinance(Request $request): Response

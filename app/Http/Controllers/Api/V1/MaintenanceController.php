@@ -115,6 +115,13 @@ class MaintenanceController extends Controller
             $room = Room::where('room_number', $user->room_code)->first();
         }
 
+        if (! $room && $user->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Anda belum menyewa kamar. Silakan pilih dan pesan kamar terlebih dahulu sebelum mengirim laporan.',
+            ], 422);
+        }
+
         $categoryLabels = [
             'ac' => 'Keluhan AC / Pendingin',
             'sanitasi' => 'Kerusakan Sanitasi & Kran',

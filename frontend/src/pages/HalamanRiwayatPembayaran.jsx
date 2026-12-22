@@ -84,6 +84,7 @@ export default function HalamanRiwayatPembayaran({ onNavigate }) {
   const [loadingTrx, setLoadingTrx] = useState(true);
   const [filterYear, setFilterYear] = useState("ALL");
   const [filterStatus, setFilterStatus] = useState("ALL");
+  const [currentPage, setCurrentPage] = useState(1);
   const [activePayTrx, setActivePayTrx] = useState(null);
   const [proofFile, setProofFile] = useState(null);
   const [isPayingMidtrans, setIsPayingMidtrans] = useState(false);
@@ -171,6 +172,29 @@ export default function HalamanRiwayatPembayaran({ onNavigate }) {
       return matchYear && matchStatus;
     });
   }, [transactions, filterYear, filterStatus]);
+
+  const ITEMS_PER_PAGE = 10;
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredTransactions.length / ITEMS_PER_PAGE)
+  );
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedTransactions = filteredTransactions.slice(
+    (safePage - 1) * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE
+  );
+  const pageStart =
+    filteredTransactions.length === 0
+      ? 0
+      : (safePage - 1) * ITEMS_PER_PAGE + 1;
+  const pageEnd = Math.min(
+    safePage * ITEMS_PER_PAGE,
+    filteredTransactions.length
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filterYear, filterStatus]);
 
   // Mereset filter ke semua tahun dan semua status
   function handleResetFilters() {
@@ -445,8 +469,8 @@ export default function HalamanRiwayatPembayaran({ onNavigate }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-container-low font-body-md text-body-md">
-                    {filteredTransactions.length > 0 ? (
-                      filteredTransactions.map((item) => (
+                    {paginatedTransactions.length > 0 ? (
+                      paginatedTransactions.map((item) => (
                         <tr
                           key={item.invoice}
                           onClick={() => handleRowClick(item)}
@@ -493,26 +517,43 @@ export default function HalamanRiwayatPembayaran({ onNavigate }) {
                 </table>
               </div>
 
-              {/* Footer Tabel & Informasi Paginasi */}
+              {/* Footer Tabel & Informasi Paginasi (Maks. 10 data/halaman) */}
               <div className="flex flex-col sm:flex-row items-center justify-between gap-space-sm pt-space-lg mt-space-md border-t border-surface-container-low text-body-sm text-on-surface-variant">
                 <span>
-                  Menampilkan {filteredTransactions.length} dari{" "}
-                  {transactions.length} riwayat transaksi
+                  Menampilkan {pageStart}–{pageEnd} dari{" "}
+                  {filteredTransactions.length} riwayat transaksi
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled
+                    disabled={safePage === 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                     className="px-3 py-1 rounded-lg bg-surface-container-low text-on-surface disabled:opacity-50"
                   >
                     Sebelumnya
                   </button>
-                  <span className="px-3 py-1 rounded-lg bg-primary text-on-primary font-bold">
-                    1
-                  </span>
+                  {Array.from({ length: totalPages }, (_, idx) => idx + 1).map(
+                    (num) => (
+                      <button
+                        key={num}
+                        type="button"
+                        onClick={() => setCurrentPage(num)}
+                        className={`px-3 py-1 rounded-lg font-bold transition-colors ${
+                          safePage === num
+                            ? "bg-primary text-on-primary"
+                            : "bg-surface-container-low text-on-surface hover:bg-surface-container"
+                        }`}
+                      >
+                        {num}
+                      </button>
+                    )
+                  )}
                   <button
                     type="button"
-                    disabled
+                    disabled={safePage === totalPages}
+                    onClick={() =>
+                      setCurrentPage((p) => Math.min(totalPages, p + 1))
+                    }
                     className="px-3 py-1 rounded-lg bg-surface-container-low text-on-surface disabled:opacity-50"
                   >
                     Selanjutnya

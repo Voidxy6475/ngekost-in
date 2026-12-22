@@ -124,6 +124,18 @@ class MidtransController extends Controller
         }
 
         $nextStatus = $this->midtrans->mapStatus($transactionStatus, $fraudStatus);
+        if ($nextStatus === 'Ditolak' && $transaction->payment_method === 'midtrans' && ! $transaction->paid_at) {
+            $this->transactionController->syncRoomAndTenantAfterPayment($transaction, 'Ditolak');
+            $transaction->delete();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Webhook diterima. Transaksi Midtrans gagal/batal dihapus agar tidak mencemari data pembayaran.',
+                'order_id' => $orderId,
+                'status' => 'Dihapus',
+            ]);
+        }
+
         $this->applyMidtransUpdate($transaction, $nextStatus, $payload);
 
         return response()->json([
@@ -167,6 +179,20 @@ class MidtransController extends Controller
             (string) ($remote['transaction_status'] ?? 'pending'),
             (string) ($remote['fraud_status'] ?? '')
         );
+
+        if ($nextStatus === 'Ditolak' && $transaction->payment_method === 'midtrans' && ! $transaction->paid_at) {
+            $this->transactionController->syncRoomAndTenantAfterPayment($transaction, 'Ditolak');
+            $transaction->delete();
+
+            return response()->json([
+                'success' => true,
+                'synced' => true,
+                'deleted' => true,
+                'message' => 'Transaksi Midtrans gagal/dibatalkan telah dihapus.',
+                'data' => null,
+            ]);
+        }
+
         $this->applyMidtransUpdate($transaction, $nextStatus, $remote);
 
         return response()->json([

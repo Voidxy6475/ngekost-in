@@ -112,6 +112,13 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
   // STATE DATA PENGHUNI, PENCARIAN & MODAL DETAIL
   // ==========================================================================
   const [tenants, setTenants] = useState([]);
+  const [tenantMeta, setTenantMeta] = useState({
+    total: 0,
+    active: 0,
+    verified_ktp: 0,
+    pending_ktp: 0,
+    verification_percent: 0,
+  });
   const [statusFilter, setStatusFilter] = useState("all"); // "all" | "active"
   const [ktpFilter, setKtpFilter] = useState("all"); // "all" | "Verified" | "Pending Review"
   const [searchQuery, setSearchQuery] = useState("");
@@ -124,6 +131,7 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
   async function fetchTenants() {
     try {
       const res = await api.getAdminUsers();
+      if (res.meta) setTenantMeta(res.meta);
       const mapped = (res.data || []).map((u) => ({
         id: u.id,
         name: u.name,
@@ -190,6 +198,20 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
     });
   }, [tenants, statusFilter, ktpFilter, searchQuery]);
 
+  const ITEMS_PER_PAGE = 10;
+  const totalPages = Math.max(1, Math.ceil(filteredTenants.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(activePageNum, totalPages);
+  const paginatedTenants = filteredTenants.slice(
+    (safePage - 1) * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE
+  );
+  const pageStart = filteredTenants.length === 0 ? 0 : (safePage - 1) * ITEMS_PER_PAGE + 1;
+  const pageEnd = Math.min(safePage * ITEMS_PER_PAGE, filteredTenants.length);
+
+  useEffect(() => {
+    setActivePageNum(1);
+  }, [statusFilter, ktpFilter, searchQuery]);
+
   // Menandai KTP penghuni sebagai Verified di MongoDB
   async function handleVerifyKtp(tenantId) {
     try {
@@ -249,7 +271,7 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
               <button
                 type="button"
                 onClick={() =>
-                  showToast("Rekap data 24 penghuni siap diekspor ke Excel/PDF.")
+                  showToast(`Rekap data ${tenantMeta.total} penghuni siap diekspor ke Excel/PDF.`)
                 }
                 className="flex items-center gap-2 px-space-md py-2.5 rounded-xl bg-surface-container text-on-surface font-label-lg text-label-lg shadow-sm hover:bg-surface-container-high transition-all active:scale-[0.98]"
               >
@@ -270,7 +292,7 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
                   Total Penghuni
                 </span>
                 <span className="font-display-lg text-display-lg text-on-surface mt-1">
-                  24
+                  {tenantMeta.total}
                 </span>
               </div>
               <div className="w-12 h-12 rounded-2xl bg-surface-container flex items-center justify-center text-primary">
@@ -285,7 +307,7 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
                   Validitas Legalitas
                 </span>
                 <span className="font-display-lg text-display-lg text-on-surface mt-1">
-                  100%
+                  {tenantMeta.verification_percent}%
                 </span>
               </div>
               <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
@@ -302,32 +324,32 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
                     d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
                     fill="none"
                     stroke="currentColor"
-                    strokeDasharray="100, 100"
+                    strokeDasharray={`${tenantMeta.verification_percent}, 100`}
                     strokeLinecap="round"
                     strokeWidth="3.5"
                   />
                 </svg>
                 <span className="absolute font-label-sm text-label-sm text-secondary font-bold">
-                  100
+                  {tenantMeta.verification_percent}
                 </span>
               </div>
             </div>
 
-            {/* KPI 3: Rata Durasi Sewa */}
+            {/* KPI 3: KTP Menunggu Verifikasi */}
             <div className="p-space-md rounded-2xl bg-surface-container-lowest shadow-sm flex items-center justify-between">
               <div className="flex flex-col">
                 <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                  Rata Durasi Sewa
+                  Menunggu Verifikasi KTP
                 </span>
                 <span className="font-display-lg text-display-lg text-on-surface mt-1">
-                  8.4{" "}
+                  {tenantMeta.pending_ktp}{" "}
                   <span className="font-headline-sm text-headline-sm text-on-surface-variant">
-                    Bln
+                    Akun
                   </span>
                 </span>
               </div>
               <div className="w-12 h-12 rounded-2xl bg-tertiary-fixed/30 flex items-center justify-center text-tertiary">
-                <Icon className="text-[26px]">calendar_month</Icon>
+                <Icon className="text-[26px]">badge</Icon>
               </div>
             </div>
           </div>
@@ -348,7 +370,7 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
                       : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container"
                   }`}
                 >
-                  Semua (24)
+                  Semua ({tenantMeta.total})
                 </button>
                 <button
                   type="button"
@@ -359,7 +381,7 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
                       : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container"
                   }`}
                 >
-                  Penghuni Aktif (24)
+                  Penghuni Aktif ({tenantMeta.active})
                 </button>
                 {ktpFilter !== "all" && (
                   <span className="px-3 py-1.5 rounded-xl bg-primary-fixed text-on-primary-fixed font-label-sm text-label-sm whitespace-nowrap">
@@ -427,8 +449,8 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-container-low/60">
-                  {filteredTenants.length > 0 ? (
-                    filteredTenants.map((tenant) => (
+                  {paginatedTenants.length > 0 ? (
+                    paginatedTenants.map((tenant) => (
                       <tr
                         key={tenant.id}
                         className="hover:bg-surface-container-low/60 transition-colors"
@@ -574,16 +596,16 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
               </table>
             </div>
 
-            {/* Bar Paginasi Tabel */}
+            {/* Bar Paginasi Tabel (Maks. 10 data/halaman) */}
             <div className="px-space-md py-3 bg-surface-container-low flex items-center justify-between">
               <span className="font-body-sm text-body-sm text-on-surface-variant">
-                Menampilkan {filteredTenants.length} dari total 24 penghuni
-                terdaftar
+                Menampilkan {pageStart}–{pageEnd} dari {filteredTenants.length}{" "}
+                penghuni terdaftar
               </span>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  disabled={activePageNum === 1}
+                  disabled={safePage === 1}
                   onClick={() =>
                     setActivePageNum((prev) => Math.max(1, prev - 1))
                   }
@@ -591,25 +613,27 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
                 >
                   <Icon className="text-[20px]">chevron_left</Icon>
                 </button>
-                {[1, 2, 3].map((num) => (
-                  <button
-                    key={num}
-                    type="button"
-                    onClick={() => setActivePageNum(num)}
-                    className={`w-8 h-8 rounded-lg font-label-sm text-label-sm flex items-center justify-center ${
-                      activePageNum === num
-                        ? "bg-primary text-on-primary font-bold"
-                        : "text-on-surface-variant hover:bg-surface-container"
-                    }`}
-                  >
-                    {num}
-                  </button>
-                ))}
+                {Array.from({ length: totalPages }, (_, idx) => idx + 1).map(
+                  (num) => (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => setActivePageNum(num)}
+                      className={`w-8 h-8 rounded-lg font-label-sm text-label-sm flex items-center justify-center ${
+                        safePage === num
+                          ? "bg-primary text-on-primary font-bold"
+                          : "text-on-surface-variant hover:bg-surface-container"
+                      }`}
+                    >
+                      {num}
+                    </button>
+                  )
+                )}
                 <button
                   type="button"
-                  disabled={activePageNum === 3}
+                  disabled={safePage === totalPages}
                   onClick={() =>
-                    setActivePageNum((prev) => Math.min(3, prev + 1))
+                    setActivePageNum((prev) => Math.min(totalPages, prev + 1))
                   }
                   className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container disabled:opacity-40"
                 >

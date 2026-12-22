@@ -50,6 +50,7 @@ Route::prefix('v1')->group(function () {
         Route::get('transactions/{id}', [TransactionController::class, 'show']);
         Route::post('transactions', [TransactionController::class, 'store']);
         Route::post('transactions/{id}/proof', [TransactionController::class, 'uploadProof']);
+        Route::delete('transactions/{id}/cancel', [TransactionController::class, 'cancel']);
 
         // Midtrans Snap Token & Status Check
         Route::post('payments/midtrans/snap', [MidtransController::class, 'createSnap']);

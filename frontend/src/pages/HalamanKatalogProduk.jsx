@@ -20,8 +20,9 @@ export default function HalamanKatalogProduk({ onNavigate, onOrderUnit }) {
   // STATE HALAMAN KATALOG PRODUK
   // ==========================================================================
 
-  // State kriteria pengurutan & daftar kamar dari MongoDB
+  // State kriteria pengurutan, pagination & daftar kamar dari MongoDB
   const [sortBy, setSortBy] = useState("recommended");
+  const [currentPage, setCurrentPage] = useState(1);
   const [units, setUnits] = useState([]);
   const [loadingUnits, setLoadingUnits] = useState(true);
 
@@ -42,8 +43,7 @@ export default function HalamanKatalogProduk({ onNavigate, onOrderUnit }) {
           detailFacilities: Array.isArray(r.detail_facilities) ? r.detail_facilities : [],
           image: r.image || (Array.isArray(r.images) ? r.images[0] : "") || CATALOG_UNITS[0].image,
         }));
-        const featured = list.filter((r) => r.is_catalog_featured);
-        setUnits(featured.length > 0 ? featured : list);
+        setUnits(list);
       })
       .catch(() => {})
       .finally(() => {
@@ -197,18 +197,25 @@ export default function HalamanKatalogProduk({ onNavigate, onOrderUnit }) {
           </div>
 
           {/* ================================================================
-              GRID KATALOG KAMAR (8 UNIT)
+              GRID KATALOG KAMAR (SEMUA UNIT + PAGINATION 8 DATA/HALAMAN)
               ================================================================ */}
-          <section className="max-w-7xl mx-auto w-full px-margin md:px-margin-desktop mb-16">
+          <section
+            id="katalog-grid"
+            className="max-w-7xl mx-auto w-full px-margin md:px-margin-desktop mb-16"
+          >
             {/* Baris Judul & Kontrol Urutkan */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
               <div>
                 <h2 className="font-headline-sm text-headline-sm text-on-surface">
-                  Pilihan Kamar KostHub
+                  Pilihan Kamar NgeKost-In
                 </h2>
                 <p className="font-body-sm text-body-sm text-on-surface-variant">
-                  Menampilkan {sortedUnits.length} unit siap huni &amp; estimasi
-                  siklus berikutnya
+                  {(() => {
+                    const perPage = 8;
+                    const start = sortedUnits.length === 0 ? 0 : (Math.min(currentPage, Math.max(1, Math.ceil(sortedUnits.length / perPage))) - 1) * perPage + 1;
+                    const end = Math.min(Math.min(currentPage, Math.max(1, Math.ceil(sortedUnits.length / perPage))) * perPage, sortedUnits.length);
+                    return `Menampilkan ${start}–${end} dari ${sortedUnits.length} unit kamar`;
+                  })()}
                 </p>
               </div>
 
@@ -222,7 +229,10 @@ export default function HalamanKatalogProduk({ onNavigate, onOrderUnit }) {
                 <select
                   id="catalog-sort"
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
+                  onChange={(e) => {
+                    setSortBy(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   className="bg-surface-container-lowest text-on-surface font-label-sm text-label-sm px-3 py-1.5 rounded-lg shadow-sm outline-none cursor-pointer"
                 >
                   <option value="recommended">Rekomendasi Terbaik</option>
@@ -241,19 +251,91 @@ export default function HalamanKatalogProduk({ onNavigate, onOrderUnit }) {
                   Memuat daftar kamar...
                 </span>
               </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {sortedUnits.map((unit) => (
-                  <CardKatalogProduk
-                    key={unit.id}
-                    unit={unit}
-                    onOrder={onOrderUnit}
-                    onWaitingList={handleWaitingList}
-                    onSurvey={handleOpenSurvey}
-                  />
-                ))}
-              </div>
-            )}
+            ) : (() => {
+              const ITEMS_PER_PAGE = 8;
+              const totalPages = Math.max(1, Math.ceil(sortedUnits.length / ITEMS_PER_PAGE));
+              const safePage = Math.min(currentPage, totalPages);
+              const paginatedUnits = sortedUnits.slice(
+                (safePage - 1) * ITEMS_PER_PAGE,
+                safePage * ITEMS_PER_PAGE
+              );
+
+              function goToPage(pageNum) {
+                setCurrentPage(pageNum);
+                document
+                  .getElementById("katalog-grid")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }
+
+              return (
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                    {paginatedUnits.map((unit) => (
+                      <CardKatalogProduk
+                        key={unit.id}
+                        unit={unit}
+                        onOrder={onOrderUnit}
+                        onWaitingList={handleWaitingList}
+                        onSurvey={handleOpenSurvey}
+                      />
+                    ))}
+                  </div>
+
+                  {totalPages > 1 && (
+                    <div className="mt-10 flex flex-col sm:flex-row items-center justify-between gap-4 bg-surface-container-lowest rounded-2xl px-5 py-3.5 shadow-sm">
+                      <span className="font-body-sm text-body-sm text-on-surface-variant">
+                        Halaman{" "}
+                        <strong className="text-on-surface">{safePage}</strong>{" "}
+                        dari{" "}
+                        <strong className="text-on-surface">{totalPages}</strong>{" "}
+                        ({sortedUnits.length} unit)
+                      </span>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={safePage === 1}
+                          onClick={() => goToPage(Math.max(1, safePage - 1))}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-surface-container-low text-on-surface font-label-sm text-label-sm hover:bg-surface-container disabled:opacity-40 transition-colors"
+                        >
+                          <Icon className="text-[18px]">chevron_left</Icon>
+                          Sebelumnya
+                        </button>
+
+                        {Array.from({ length: totalPages }, (_, idx) => idx + 1).map(
+                          (num) => (
+                            <button
+                              key={num}
+                              type="button"
+                              onClick={() => goToPage(num)}
+                              className={`w-9 h-9 rounded-lg font-label-sm text-label-sm font-bold transition-colors ${
+                                safePage === num
+                                  ? "bg-primary text-on-primary shadow-sm"
+                                  : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container"
+                              }`}
+                            >
+                              {num}
+                            </button>
+                          )
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={safePage === totalPages}
+                          onClick={() =>
+                            goToPage(Math.min(totalPages, safePage + 1))
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-surface-container-low text-on-surface font-label-sm text-label-sm hover:bg-surface-container disabled:opacity-40 transition-colors"
+                        >
+                          Selanjutnya
+                          <Icon className="text-[18px]">chevron_right</Icon>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </section>
         </div>
       </main>

@@ -142,38 +142,56 @@ export default function HalamanDetailPemesanan({
       });
 
       const snapToken = res.data?.snap_token;
+      const txId = res.data?.transaction?.id;
       const orderId = res.data?.transaction?.order_id;
       const redirectUrl = res.data?.redirect_url;
 
       if (!snapToken) {
         if (redirectUrl) {
           window.open(redirectUrl, "_blank", "noopener,noreferrer");
+        } else if (txId) {
+          await api.cancelTransaction(txId).catch(() => {});
         }
         showToast(
           res.data?.snap_error ||
-            "Pesanan tersimpan di Riwayat Tagihan. Anda dapat membayar dari menu Tagihan."
+            "Gagal menyiapkan pembayaran Midtrans. Transaksi tidak disimpan."
         );
-        setTimeout(() => onNavigate?.("tagihan"), 1200);
         return;
       }
 
+      let settledOrPending = false;
       await openMidtransSnap(snapToken, {
         onSuccess: async () => {
+          settledOrPending = true;
           if (orderId) await api.checkMidtransStatus(orderId).catch(() => {});
           showToast("Pembayaran berhasil dikonfirmasi! Mengalihkan ke Riwayat Tagihan...");
           setTimeout(() => onNavigate?.("tagihan"), 1000);
         },
         onPending: async () => {
+          settledOrPending = true;
           if (orderId) await api.checkMidtransStatus(orderId).catch(() => {});
           showToast("Menunggu penyelesaian pembayaran. Cek status di menu Tagihan.");
           setTimeout(() => onNavigate?.("tagihan"), 1000);
         },
-        onError: () => {
-          showToast("Pembayaran gagal diproses. Silakan coba lagi dari menu Tagihan.");
+        onError: async () => {
+          settledOrPending = true;
+          if (txId) await api.cancelTransaction(txId).catch(() => {});
+          showToast("Pembayaran gagal diproses. Transaksi tidak disimpan.");
         },
-        onClose: () => {
-          showToast("Popup ditutup. Transaksi tersimpan di menu Tagihan.");
-          setTimeout(() => onNavigate?.("tagihan"), 1000);
+        onClose: async () => {
+          if (settledOrPending) return;
+          if (orderId) {
+            const check = await api.checkMidtransStatus(orderId).catch(() => null);
+            if (!check?.synced || check?.deleted) {
+              if (txId && !check?.deleted) {
+                await api.cancelTransaction(txId).catch(() => {});
+              }
+              showToast("Pembayaran dibatalkan. Transaksi tidak disimpan.");
+              return;
+            }
+          }
+          showToast("Menunggu penyelesaian pembayaran. Cek status di menu Tagihan.");
+          setTimeout(() => onNavigate?.("tagihan"), 800);
         },
       });
     } catch (err) {

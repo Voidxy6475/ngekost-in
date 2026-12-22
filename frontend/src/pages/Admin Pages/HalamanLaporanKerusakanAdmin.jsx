@@ -677,11 +677,25 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
     );
   }, [tickets, searchQuery]);
 
-  // Hitung metrik KPI secara dinamis agar sinkron saat status/penugasan diperbarui
+  const ITEMS_PER_PAGE = 10;
+  const totalPages = Math.max(1, Math.ceil(filteredTickets.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(activePageNum, totalPages);
+  const paginatedTickets = filteredTickets.slice(
+    (safePage - 1) * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE
+  );
+  const pageStart = filteredTickets.length === 0 ? 0 : (safePage - 1) * ITEMS_PER_PAGE + 1;
+  const pageEnd = Math.min(safePage * ITEMS_PER_PAGE, filteredTickets.length);
+
+  useEffect(() => {
+    setActivePageNum(1);
+  }, [searchQuery]);
+
+  // Hitung metrik KPI secara dinamis langsung dari tiket MongoDB
   const metrics = useMemo(() => {
-    let actionNeeded = HISTORICAL_METRICS.actionNeeded;
-    let inProgress = HISTORICAL_METRICS.inProgress;
-    let completed = HISTORICAL_METRICS.completed;
+    let actionNeeded = 0;
+    let inProgress = 0;
+    let completed = 0;
 
     tickets.forEach((ticket) => {
       if (
@@ -697,7 +711,7 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
     });
 
     return {
-      total: HISTORICAL_METRICS.total + tickets.length,
+      total: tickets.length,
       actionNeeded,
       inProgress,
       completed,
@@ -771,7 +785,7 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
       });
       setTechnicians((prev) => [res.data, ...prev]);
       setShowAddTechnicianModal(false);
-      showToast(`Kontak teknisi "${newTechnician.name}" berhasil disimpan ke MongoDB!`);
+      showToast(`Berhasil menambahkan teknisi "${newTechnician.name}".`);
     } catch (err) {
       showToast(err.message || "Gagal menyimpan teknisi baru.");
     }
@@ -940,8 +954,8 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-container-low/60 text-on-surface font-body-md text-body-md">
-                  {filteredTickets.length > 0 ? (
-                    filteredTickets.map((ticket, index) => (
+                  {paginatedTickets.length > 0 ? (
+                    paginatedTickets.map((ticket, index) => (
                       <tr
                         key={ticket.id}
                         className={`hover:bg-surface-container-low/50 transition-colors group ${index % 2 === 1 ? "bg-surface-container-low/20" : ""
@@ -1077,16 +1091,16 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
               </table>
             </div>
 
-            {/* Footer / Pagination */}
+            {/* Footer / Pagination (Maks. 10 data/halaman) */}
             <div className="px-space-lg py-space-md bg-surface-container-low flex flex-col sm:flex-row items-center justify-between gap-space-md">
               <span className="font-body-sm text-body-sm text-on-surface-variant">
-                Menampilkan 1-{filteredTickets.length} dari {metrics.total}{" "}
-                laporan servis pemeliharaan aktif
+                Menampilkan {pageStart}–{pageEnd} dari {filteredTickets.length}{" "}
+                laporan servis pemeliharaan
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={activePageNum === 1}
+                  disabled={safePage === 1}
                   onClick={() =>
                     setActivePageNum((prev) => Math.max(1, prev - 1))
                   }
@@ -1094,24 +1108,27 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
                 >
                   Sebelumnya
                 </button>
-                {[1, 2].map((num) => (
-                  <button
-                    key={num}
-                    type="button"
-                    onClick={() => setActivePageNum(num)}
-                    className={`px-3 py-1.5 rounded-lg font-label-sm text-label-sm transition-colors cursor-pointer ${activePageNum === num
-                        ? "bg-primary text-on-primary font-bold"
-                        : "bg-surface-container text-on-surface-variant hover:bg-surface-container-high"
+                {Array.from({ length: totalPages }, (_, idx) => idx + 1).map(
+                  (num) => (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => setActivePageNum(num)}
+                      className={`px-3 py-1.5 rounded-lg font-label-sm text-label-sm transition-colors cursor-pointer ${
+                        safePage === num
+                          ? "bg-primary text-on-primary font-bold"
+                          : "bg-surface-container text-on-surface-variant hover:bg-surface-container-high"
                       }`}
-                  >
-                    {num}
-                  </button>
-                ))}
+                    >
+                      {num}
+                    </button>
+                  )
+                )}
                 <button
                   type="button"
-                  disabled={activePageNum === 2}
+                  disabled={safePage === totalPages}
                   onClick={() =>
-                    setActivePageNum((prev) => Math.min(2, prev + 1))
+                    setActivePageNum((prev) => Math.min(totalPages, prev + 1))
                   }
                   className="px-3 py-1.5 rounded-lg bg-surface-container text-on-surface-variant hover:bg-surface-container-high transition-colors font-label-sm text-label-sm disabled:opacity-40 cursor-pointer"
                 >

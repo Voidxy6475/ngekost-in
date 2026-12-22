@@ -49,11 +49,15 @@ const FLOOR_PLANS = [
   },
 ];
 
+const CURRENT_MONTH_LABEL = new Date().toLocaleDateString("id-ID", {
+  month: "long",
+  year: "numeric",
+});
+
 // Pilihan periode bulan laporan dashboard
 const PERIOD_OPTIONS = [
-  "Oktober 2024 (Bulan Berjalan)",
-  "September 2024",
-  "Agustus 2024",
+  `${CURRENT_MONTH_LABEL} (Bulan Berjalan)`,
+  "Semua Periode",
 ];
 
 /**
@@ -70,18 +74,21 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
   const [selectedPeriod, setSelectedPeriod] = useState(PERIOD_OPTIONS[0]);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedRoomToast, setSelectedRoomToast] = useState(null);
-  const [floorPlans, setFloorPlans] = useState(FLOOR_PLANS);
+  const [floorPlans, setFloorPlans] = useState([]);
   const [dashMetrics, setDashMetrics] = useState(null);
+  const [loadingDash, setLoadingDash] = useState(true);
   const toastTimerRef = useRef(null);
 
   useEffect(() => {
+    setLoadingDash(true);
     api
       .getAdminDashboard()
       .then((res) => {
-        if (res.data?.floor_plans?.length) setFloorPlans(res.data.floor_plans);
+        if (Array.isArray(res.data?.floor_plans)) setFloorPlans(res.data.floor_plans);
         if (res.data?.metrics) setDashMetrics(res.data.metrics);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingDash(false));
     return () => {
       if (toastTimerRef.current) {
         clearTimeout(toastTimerRef.current);
@@ -265,7 +272,7 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
                 </span>
                 <div className="flex items-baseline gap-2 mt-2">
                   <span className="font-display-lg text-display-lg text-on-surface leading-none">
-                    {dashMetrics ? dashMetrics.total_rooms : 24}
+                    {dashMetrics ? dashMetrics.total_rooms : 0}
                   </span>
                   <span className="font-label-md text-label-md text-on-surface-variant">
                     Kamar
@@ -277,7 +284,7 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
               </div>
             </div>
             <div className="mt-4 pt-3 text-body-sm text-on-surface-variant relative z-10">
-              3 Lantai Operasional Aktif
+              {floorPlans.length} Lantai Operasional Aktif
             </div>
           </div>
 
@@ -290,7 +297,7 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
                 </span>
                 <div className="flex items-baseline gap-2 mt-2">
                   <span className="font-display-lg text-display-lg text-primary leading-none">
-                    {dashMetrics ? `${dashMetrics.occupancy_rate}%` : "79.2%"}
+                    {dashMetrics ? `${dashMetrics.occupancy_rate}%` : "0%"}
                   </span>
                 </div>
               </div>
@@ -302,7 +309,7 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
               <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
                 <div
                   className="bg-primary h-full rounded-full transition-all duration-500"
-                  style={{ width: `${dashMetrics ? dashMetrics.occupancy_rate : 79.2}%` }}
+                  style={{ width: `${dashMetrics ? dashMetrics.occupancy_rate : 0}%` }}
                 />
               </div>
               <span className="font-label-sm text-label-sm text-on-surface-variant">
@@ -378,8 +385,9 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
                   </h2>
                 </div>
                 <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-                  Pemetaan fisik 24 unit kost di Kost Singgah Asri berdasarkan
-                  lantai dan status billing teraktual.
+                  Pemetaan fisik {dashMetrics ? dashMetrics.total_rooms : 0} unit
+                  kost NgeKost-In berdasarkan lantai dan status teraktual dari
+                  database.
                 </p>
               </div>
 
@@ -401,25 +409,35 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
             </div>
 
             {/* Grid Denah Per Lantai */}
-            <div className="flex flex-col gap-6">
-              {floorPlans.map((floor) => (
-                <div key={floor.floorBadge} className="flex flex-col gap-3">
-                  <div className="flex items-center gap-3">
-                    <span className="px-2.5 py-0.5 bg-surface-container text-primary rounded font-label-sm text-label-sm tracking-wide">
-                      {floor.floorBadge}
-                    </span>
-                    <div className="h-[1px] flex-1 bg-surface-container" />
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      {floor.subtitle}
-                    </span>
-                  </div>
+            {loadingDash ? (
+              <div className="py-12 text-center text-on-surface-variant text-sm">
+                Memuat denah okupansi kamar...
+              </div>
+            ) : floorPlans.length === 0 ? (
+              <div className="py-12 text-center text-on-surface-variant text-sm">
+                Belum ada data kamar di database.
+              </div>
+            ) : (
+              <div className="flex flex-col gap-6">
+                {floorPlans.map((floor) => (
+                  <div key={floor.floorBadge} className="flex flex-col gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="px-2.5 py-0.5 bg-surface-container text-primary rounded font-label-sm text-label-sm tracking-wide">
+                        {floor.floorBadge}
+                      </span>
+                      <div className="h-[1px] flex-1 bg-surface-container" />
+                      <span className="font-label-sm text-label-sm text-on-surface-variant">
+                        {floor.subtitle}
+                      </span>
+                    </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-3">
-                    {floor.rooms.map((room) => renderRoomTile(room))}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-3">
+                      {floor.rooms.map((room) => renderRoomTile(room))}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

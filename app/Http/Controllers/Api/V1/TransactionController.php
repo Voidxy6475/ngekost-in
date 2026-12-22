@@ -229,20 +229,22 @@ class TransactionController extends Controller
             }
         }
 
-        NotificationService::sendToAdmin(
-            'Pemesanan / Tagihan Baru',
-            $user->name.' membuat transaksi '.$invoiceNumber.' untuk '.$room->room_number.' (Rp '.number_format($amount, 0, ',', '.').').',
-            'payment',
-            ['transaction_id' => (string) $transaction->_id, 'order_id' => $orderId]
-        );
+        if ($paymentMethod !== 'midtrans') {
+            NotificationService::sendToAdmin(
+                'Pemesanan / Tagihan Baru',
+                $user->name.' membuat transaksi '.$invoiceNumber.' untuk '.$room->room_number.' (Rp '.number_format($amount, 0, ',', '.').').',
+                'payment',
+                ['transaction_id' => (string) $transaction->_id, 'order_id' => $orderId]
+            );
 
-        NotificationService::sendToUser(
-            (string) $user->_id,
-            'Transaksi Dibuat',
-            'Tagihan '.$invoiceNumber.' sebesar Rp '.number_format($amount, 0, ',', '.').' siap dibayar.',
-            'payment',
-            ['transaction_id' => (string) $transaction->_id, 'order_id' => $orderId]
-        );
+            NotificationService::sendToUser(
+                (string) $user->_id,
+                'Transaksi Dibuat',
+                'Tagihan '.$invoiceNumber.' sebesar Rp '.number_format($amount, 0, ',', '.').' siap dibayar.',
+                'payment',
+                ['transaction_id' => (string) $transaction->_id, 'order_id' => $orderId]
+            );
+        }
 
         return response()->json([
             'success' => true,
@@ -374,6 +376,47 @@ class TransactionController extends Controller
                 ? 'Pembayaran diverifikasi! Status kamar otomatis diperbarui menjadi Penuh.'
                 : 'Status pembayaran diperbarui menjadi '.$nextStatus.'.',
             'data' => $transaction->fresh()->toApiArray(),
+        ]);
+    }
+
+    /**
+     * Cancels and removes an unpaid/failed Midtrans checkout transaction and releases its room lock.
+     */
+    public function cancel(Request $request, string $id): JsonResponse
+    {
+        /** @var MongoUser $user */
+        $user = $request->attributes->get('auth_user');
+        $transaction = Transaction::find($id)
+            ?: Transaction::where('order_id', $id)->first()
+            ?: Transaction::where('invoice_number', $id)->first();
+
+        if (! $transaction) {
+            return response()->json([
+                'success' => true,
+                'deleted' => false,
+                'message' => 'Transaksi sudah tidak ada.',
+            ]);
+        }
+
+        if ($user->role !== 'admin' && (string) $transaction->user_id !== (string) $user->_id) {
+            return response()->json(['success' => false, 'message' => 'Akses ditolak.'], 403);
+        }
+
+        if ($transaction->status === 'Lunas' || $transaction->status === 'Menunggu Verifikasi') {
+            return response()->json([
+                'success' => false,
+                'deleted' => false,
+                'message' => 'Transaksi yang sudah dibayar atau menunggu verifikasi tidak dapat dibatalkan.',
+            ], 409);
+        }
+
+        $this->syncRoomAndTenantAfterPayment($transaction, 'Ditolak');
+        $transaction->delete();
+
+        return response()->json([
+            'success' => true,
+            'deleted' => true,
+            'message' => 'Transaksi gagal/dibatalkan tidak disimpan.',
         ]);
     }
 

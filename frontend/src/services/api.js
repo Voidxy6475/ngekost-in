@@ -229,6 +229,10 @@ export const api = {
     apiRequest("/transactions", { method: "POST", body: payload }),
   uploadPaymentProof: (id, formData) =>
     apiRequest(`/transactions/${id}/proof`, { method: "POST", body: formData }),
+  cancelTransaction: (id) =>
+    apiRequest(`/transactions/${encodeURIComponent(id)}/cancel`, {
+      method: "DELETE",
+    }),
   createMidtransSnap: (payload) =>
     apiRequest("/payments/midtrans/snap", { method: "POST", body: payload }),
   checkMidtransStatus: (orderId) =>

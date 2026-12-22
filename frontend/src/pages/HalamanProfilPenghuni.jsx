@@ -190,7 +190,7 @@ export default function HalamanProfilPenghuni({ onNavigate }) {
       setIsEditModalOpen(false);
       showToastMessage(
         "Perubahan Berhasil Disimpan",
-        `Data profil ${profilData.nama || "Anda"} telah disimpan ke database.`
+        `Data profil ${profilData.nama || "Anda"} telah diperbarui.`
       );
     } catch (err) {
       showToastMessage("Gagal Menyimpan Profil", err.message);
@@ -489,6 +489,7 @@ export default function HalamanProfilPenghuni({ onNavigate }) {
                               });
 
                               const snapToken = res.data?.snap_token;
+                              const txId = res.data?.transaction?.id;
                               const orderId = res.data?.transaction?.order_id;
                               const redirectUrl = res.data?.redirect_url;
 
@@ -499,17 +500,21 @@ export default function HalamanProfilPenghuni({ onNavigate }) {
                                     "_blank",
                                     "noopener,noreferrer"
                                   );
+                                } else if (txId) {
+                                  await api.cancelTransaction(txId).catch(() => {});
                                 }
                                 showToastMessage(
-                                  "Tagihan Perpanjangan Dibuat",
+                                  "Gagal Membuka Midtrans",
                                   res.data?.snap_error ||
-                                    "Silakan selesaikan pembayaran di menu Tagihan."
+                                    "Transaksi perpanjangan tidak disimpan."
                                 );
                                 return;
                               }
 
+                              let settledOrPending = false;
                               await openMidtransSnap(snapToken, {
                                 onSuccess: async () => {
+                                  settledOrPending = true;
                                   if (orderId) {
                                     await api
                                       .checkMidtransStatus(orderId)
@@ -522,6 +527,7 @@ export default function HalamanProfilPenghuni({ onNavigate }) {
                                   );
                                 },
                                 onPending: async () => {
+                                  settledOrPending = true;
                                   if (orderId) {
                                     await api
                                       .checkMidtransStatus(orderId)
@@ -532,17 +538,34 @@ export default function HalamanProfilPenghuni({ onNavigate }) {
                                     "Selesaikan pembayaran Anda melalui instruksi Midtrans atau menu Tagihan."
                                   );
                                 },
-                                onError: () => {
+                                onError: async () => {
+                                  settledOrPending = true;
+                                  if (txId) {
+                                    await api.cancelTransaction(txId).catch(() => {});
+                                  }
                                   showToastMessage(
                                     "Pembayaran Gagal",
-                                    "Silakan ulangi pembayaran melalui menu Tagihan."
+                                    "Transaksi gagal tidak disimpan ke database."
                                   );
                                 },
                                 onClose: async () => {
+                                  if (settledOrPending) return;
                                   if (orderId) {
-                                    await api
+                                    const check = await api
                                       .checkMidtransStatus(orderId)
-                                      .catch(() => {});
+                                      .catch(() => null);
+                                    if (!check?.synced || check?.deleted) {
+                                      if (txId && !check?.deleted) {
+                                        await api
+                                          .cancelTransaction(txId)
+                                          .catch(() => {});
+                                      }
+                                      showToastMessage(
+                                        "Pembayaran Dibatalkan",
+                                        "Transaksi tidak disimpan karena belum dibayar."
+                                      );
+                                      return;
+                                    }
                                   }
                                   await refreshProfile();
                                 },
