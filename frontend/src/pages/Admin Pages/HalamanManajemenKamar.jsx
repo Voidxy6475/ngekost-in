@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../../services/api";
 import Icon from "../../components/Icon";
 import NavbarAdmin from "../../components/NavbarAdmin";
 
@@ -971,6 +972,37 @@ export default function HalamanManajemenKamar({ onNavigate }) {
   const [toast, setToast] = useState("");
   const toastTimerRef = useRef(null);
 
+  function mapRoomFromApi(r) {
+    return {
+      id: r.id,
+      _id: r.id,
+      code: r.room_number || r.code,
+      floor: r.floor || "Lantai 1",
+      type: r.type || "Standard",
+      status: r.ui_status || (r.status === "Penuh" ? "occupied" : r.status === "Maintenance" ? "maintenance" : "available"),
+      tenant: r.current_tenant_name || r.tenant || null,
+      price: Number(r.price ?? r.pricing?.monthly ?? 0),
+      size: r.size || (r.dimension ? r.dimension.replace("Dimensi: ", "") : "3x4 m"),
+      facilities: Array.isArray(r.facilities) ? r.facilities : [],
+      note: r.note || "",
+    };
+  }
+
+  async function fetchRooms() {
+    try {
+      const res = await api.getRooms();
+      if (Array.isArray(res.data)) {
+        setRooms(res.data.map(mapRoomFromApi));
+      }
+    } catch (err) {
+      showToast(err.message || "Gagal memuat data kamar.");
+    }
+  }
+
+  useEffect(() => {
+    fetchRooms();
+  }, []);
+
   function showToast(message) {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast(message);
@@ -1009,31 +1041,60 @@ export default function HalamanManajemenKamar({ onNavigate }) {
   }, [rooms]);
 
   // ============================================================================
-  // HANDLER CRUD
+  // HANDLER CRUD KE MONGODB
   // ============================================================================
-  function handleTambahSave(newRoom) {
-    if (rooms.find((r) => r.id === newRoom.id)) {
-      showToast(`Kamar dengan kode "${newRoom.code}" sudah ada.`);
-      return;
+  async function handleTambahSave(newRoom) {
+    try {
+      const res = await api.createRoom({
+        room_number: newRoom.code,
+        floor: newRoom.floor,
+        type: newRoom.type,
+        status: newRoom.status,
+        tenant: newRoom.tenant,
+        price: Number(newRoom.price),
+        size: newRoom.size,
+        facilities: newRoom.facilities,
+        note: newRoom.note,
+      });
+      setRooms((prev) => [...prev, mapRoomFromApi(res.data)]);
+      setModalTambah(false);
+      showToast(res.message || `Kamar ${newRoom.code} berhasil ditambahkan.`);
+    } catch (err) {
+      showToast(err.message || "Gagal menambahkan kamar.");
     }
-    setRooms((prev) => [...prev, newRoom]);
-    setModalTambah(false);
-    showToast(`Kamar ${newRoom.code} berhasil ditambahkan.`);
   }
 
-  function handleEditSave(updatedRoom) {
-    setRooms((prev) =>
-      prev.map((r) => (r.id === updatedRoom.id ? updatedRoom : r))
-    );
-    setModalEdit(null);
-    showToast(`Data kamar ${updatedRoom.code} berhasil diperbarui.`);
+  async function handleEditSave(updatedRoom) {
+    try {
+      const res = await api.updateRoom(updatedRoom.id, {
+        room_number: updatedRoom.code,
+        floor: updatedRoom.floor,
+        type: updatedRoom.type,
+        status: updatedRoom.status,
+        tenant: updatedRoom.tenant,
+        price: Number(updatedRoom.price),
+        size: updatedRoom.size,
+        facilities: updatedRoom.facilities,
+        note: updatedRoom.note,
+      });
+      const mapped = mapRoomFromApi(res.data);
+      setRooms((prev) => prev.map((r) => (r.id === updatedRoom.id ? mapped : r)));
+      setModalEdit(null);
+      showToast(res.message || `Data kamar ${updatedRoom.code} berhasil diperbarui.`);
+    } catch (err) {
+      showToast(err.message || "Gagal memperbarui kamar.");
+    }
   }
 
-  function handleHapusConfirm(roomId) {
-    const room = rooms.find((r) => r.id === roomId);
-    setRooms((prev) => prev.filter((r) => r.id !== roomId));
-    setModalHapus(null);
-    showToast(`Kamar ${room?.code} berhasil dihapus dari sistem.`);
+  async function handleHapusConfirm(roomId) {
+    try {
+      const res = await api.deleteRoom(roomId);
+      setRooms((prev) => prev.filter((r) => r.id !== roomId));
+      setModalHapus(null);
+      showToast(res.message || "Kamar berhasil dihapus dari MongoDB.");
+    } catch (err) {
+      showToast(err.message || "Gagal menghapus kamar.");
+    }
   }
 
   // ============================================================================

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "../../services/api";
 import Icon from "../../components/Icon";
 import NavbarAdmin from "../../components/NavbarAdmin";
 
@@ -123,7 +124,10 @@ function ModalVerifikasiBukti({ trx, onClose, onApprove, onReject }) {
               </span>
               <div className="relative rounded-xl overflow-hidden shadow-sm bg-surface-container aspect-[3/4] flex items-center justify-center">
                 <img
-                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuCrVQCl4GCSKl6gcZw1sVX1gkTcaPDjRSk5mbYHodyVmhXELvDfJYfDJnsv7KYi0lRR0jr7bIidQhZ9Hbz0o8r7PdTSyFpXHVL4rC2HxN-B7QxtrERXAxEEXLGQUgpHXlKmUxrZ1lBwneApHjNFhdKLgp0LEm4LlYO8XgNFCosXmVaukgBDd2tIHMODi1hCuclp7_4vaqxraRaSEbDRcyw_-vdDUZxpLUTmWj2V62M"
+                  src={
+                    trx.proofUrl ||
+                    "https://lh3.googleusercontent.com/aida-public/AB6AXuCrVQCl4GCSKl6gcZw1sVX1gkTcaPDjRSk5mbYHodyVmhXELvDfJYfDJnsv7KYi0lRR0jr7bIidQhZ9Hbz0o8r7PdTSyFpXHVL4rC2HxN-B7QxtrERXAxEEXLGQUgpHXlKmUxrZ1lBwneApHjNFhdKLgp0LEm4LlYO8XgNFCosXmVaukgBDd2tIHMODi1hCuclp7_4vaqxraRaSEbDRcyw_-vdDUZxpLUTmWj2V62M"
+                  }
                   alt="Bukti transfer"
                   className="w-full h-full object-cover"
                 />
@@ -347,27 +351,71 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
     toastTimer = setTimeout(() => setToast(""), 3500);
   }
 
-  // ============================================================================
-  // HANDLER MODAL
-  // ============================================================================
-  function handleApprove(trx) {
-    setModalVerifikasi(null);
-    setModalKuitansi(trx);
-    showToast(
-      "Bukti pembayaran diverifikasi! Kuitansi diterbitkan otomatis."
-    );
+  const [transactionsList, setTransactionsList] = useState([]);
+  const [chartDataState, setChartDataState] = useState(CHART_DATA);
+  const [recapSummary, setRecapSummary] = useState(null);
+
+  async function fetchRecap() {
+    try {
+      const res = await api.getFinanceRecap();
+      if (res.data?.summary) setRecapSummary(res.data.summary);
+      if (res.data?.chart_data?.length) setChartDataState(res.data.chart_data);
+      if (Array.isArray(res.data?.transactions)) {
+        setTransactionsList(
+          res.data.transactions.map((t) => ({
+            id: t.id,
+            invoice: t.invoice_number || t.order_id,
+            date: `${t.date}, ${t.time}`,
+            name: t.user_name || "Penghuni",
+            initials: (t.user_name || "P").slice(0, 2).toUpperCase(),
+            unit: `Kamar ${t.room_code || "-"}`,
+            unitShort: `Kamar ${t.room_code || "-"}`,
+            amount: t.amount_formatted || `Rp ${Number(t.amount || 0).toLocaleString("id-ID")}`,
+            bank: t.payment_channel || (t.payment_method === "manual" ? "Transfer Manual" : "Midtrans Snap"),
+            type: t.status === "Menunggu Verifikasi" && t.payment_method === "manual" ? "manual" : "auto",
+            status: t.status,
+            proofUrl: t.payment_proof_url,
+          }))
+        );
+      }
+    } catch (err) {
+      showToast(err.message || "Gagal memuat rekap keuangan.");
+    }
   }
 
-  function handleReject(trx, reason) {
-    setModalVerifikasi(null);
-    showToast(
-      `Bukti ${trx.id} ditolak: "${reason}". Notifikasi dikirim ke penyewa.`
-    );
+  useEffect(() => {
+    fetchRecap();
+  }, []);
+
+  // ============================================================================
+  // HANDLER MODAL VERIFIKASI KE MONGODB
+  // ============================================================================
+  async function handleApprove(trx) {
+    try {
+      await api.verifyTransaction(trx.id, { status: "Lunas", admin_note: "Disetujui oleh admin" });
+      setModalVerifikasi(null);
+      setModalKuitansi(trx);
+      showToast("Bukti pembayaran diverifikasi! Kuitansi diterbitkan otomatis.");
+      fetchRecap();
+    } catch (err) {
+      showToast(err.message || "Gagal menyetujui pembayaran.");
+    }
+  }
+
+  async function handleReject(trx, reason) {
+    try {
+      await api.verifyTransaction(trx.id, { status: "Ditolak", admin_note: reason });
+      setModalVerifikasi(null);
+      showToast(`Bukti ${trx.invoice || trx.id} ditolak: "${reason}". Notifikasi dikirim ke penyewa.`);
+      fetchRecap();
+    } catch (err) {
+      showToast(err.message || "Gagal menolak pembayaran.");
+    }
   }
 
   function handleSendWa(trx) {
     setModalKuitansi(null);
-    showToast(`Kuitansi ${trx.id} berhasil dikirim ke WhatsApp ${trx.name}.`);
+    showToast(`Kuitansi ${trx.invoice || trx.id} siap dikirim ke WhatsApp ${trx.name}.`);
   }
 
   // ============================================================================
@@ -420,7 +468,7 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
         />
 
         {/* Bars */}
-        {CHART_DATA.map((bar, i) => {
+        {chartDataState.map((bar, i) => {
           const x = startX + i * BAR_GAP;
           const cx = x + BAR_WIDTH / 2;
           return (
@@ -541,9 +589,15 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    showToast("Laporan keuangan siap dicetak dalam format PDF.")
-                  }
+                  onClick={async () => {
+                    try {
+                      showToast("Menyiapkan file PDF rekap keuangan...");
+                      await api.exportFinance("pdf");
+                      showToast("Laporan PDF berhasil diunduh.");
+                    } catch (err) {
+                      showToast(err.message || "Gagal mengekspor PDF.");
+                    }
+                  }}
                   className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface hover:bg-surface-container-high transition-all shadow-sm font-label-md text-label-md"
                 >
                   <Icon className="text-[18px] text-tertiary">description</Icon>
@@ -551,11 +605,15 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    showToast(
-                      "Data rekap keuangan siap diekspor ke format Excel (.xlsx)."
-                    )
-                  }
+                  onClick={async () => {
+                    try {
+                      showToast("Menyiapkan file Excel (.xlsx)...");
+                      await api.exportFinance("xlsx");
+                      showToast("Laporan Excel (.xlsx) berhasil diunduh.");
+                    } catch (err) {
+                      showToast(err.message || "Gagal mengekspor Excel.");
+                    }
+                  }}
                   className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-secondary text-on-secondary hover:opacity-95 transition-all shadow-md font-label-md text-label-md"
                 >
                   <Icon className="text-[18px]">table_view</Icon>
@@ -583,7 +641,7 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                 </div>
                 <div className="mt-3 flex items-baseline gap-2">
                   <span className="font-headline-lg text-headline-lg text-on-surface">
-                    Rp 48.250.000
+                    Rp {Number(recapSummary?.total_income ?? 0).toLocaleString("id-ID")}
                   </span>
                 </div>
               </div>
@@ -607,7 +665,7 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                 </div>
                 <div className="mt-3 flex items-baseline gap-2">
                   <span className="font-headline-lg text-headline-lg text-error">
-                    Rp 2.100.000
+                    Rp {Number(recapSummary?.total_pending ?? 0).toLocaleString("id-ID")}
                   </span>
                 </div>
               </div>
@@ -716,10 +774,10 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                   </tr>
                 </thead>
                 <tbody className="text-on-surface font-body-md text-body-md divide-y divide-surface-container-low/60">
-                  {TRANSACTIONS.filter(
+                  {transactionsList.filter(
                     (trx) =>
                       !searchQuery.trim() ||
-                      trx.id
+                      (trx.invoice || trx.id)
                         .toLowerCase()
                         .includes(searchQuery.trim().toLowerCase()) ||
                       trx.name
@@ -737,7 +795,7 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                     >
                       {/* ID Transaksi */}
                       <td className="py-4 px-space-lg font-label-md text-label-md text-primary font-mono">
-                        {trx.id}
+                        {trx.invoice || trx.id}
                       </td>
 
                       {/* Tanggal */}

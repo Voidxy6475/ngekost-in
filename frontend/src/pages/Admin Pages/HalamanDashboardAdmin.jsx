@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { api } from "../../services/api";
 import Icon from "../../components/Icon";
 import NavbarAdmin from "../../components/NavbarAdmin";
 
@@ -69,10 +70,18 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
   const [selectedPeriod, setSelectedPeriod] = useState(PERIOD_OPTIONS[0]);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedRoomToast, setSelectedRoomToast] = useState(null);
+  const [floorPlans, setFloorPlans] = useState(FLOOR_PLANS);
+  const [dashMetrics, setDashMetrics] = useState(null);
   const toastTimerRef = useRef(null);
 
-  // Bersihkan timer toast saat komponen dibongkar
   useEffect(() => {
+    api
+      .getAdminDashboard()
+      .then((res) => {
+        if (res.data?.floor_plans?.length) setFloorPlans(res.data.floor_plans);
+        if (res.data?.metrics) setDashMetrics(res.data.metrics);
+      })
+      .catch(() => {});
     return () => {
       if (toastTimerRef.current) {
         clearTimeout(toastTimerRef.current);
@@ -256,7 +265,7 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
                 </span>
                 <div className="flex items-baseline gap-2 mt-2">
                   <span className="font-display-lg text-display-lg text-on-surface leading-none">
-                    24
+                    {dashMetrics ? dashMetrics.total_rooms : 24}
                   </span>
                   <span className="font-label-md text-label-md text-on-surface-variant">
                     Kamar
@@ -281,7 +290,7 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
                 </span>
                 <div className="flex items-baseline gap-2 mt-2">
                   <span className="font-display-lg text-display-lg text-primary leading-none">
-                    79.2%
+                    {dashMetrics ? `${dashMetrics.occupancy_rate}%` : "79.2%"}
                   </span>
                 </div>
               </div>
@@ -293,11 +302,13 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
               <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
                 <div
                   className="bg-primary h-full rounded-full transition-all duration-500"
-                  style={{ width: "79.2%" }}
+                  style={{ width: `${dashMetrics ? dashMetrics.occupancy_rate : 79.2}%` }}
                 />
               </div>
               <span className="font-label-sm text-label-sm text-on-surface-variant">
-                19 Terisi • 4 Kosong • 1 Perbaikan
+                {dashMetrics
+                  ? `${dashMetrics.occupied_rooms} Terisi • ${dashMetrics.available_rooms} Kosong • ${dashMetrics.maintenance_rooms} Perbaikan`
+                  : "Memuat data okupansi..."}
               </span>
             </div>
           </div>
@@ -314,7 +325,9 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
                     Rp
                   </span>
                   <span className="font-headline-lg text-headline-lg text-on-surface font-bold leading-none">
-                    38.650.000
+                    {dashMetrics
+                      ? Number(dashMetrics.total_revenue || 0).toLocaleString("id-ID")
+                      : "0"}
                   </span>
                 </div>
               </div>
@@ -336,7 +349,7 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
                 </span>
                 <div className="flex items-baseline gap-2 mt-2">
                   <span className="font-display-lg text-display-lg text-error leading-none">
-                    3
+                    {dashMetrics ? dashMetrics.active_reports : 0}
                   </span>
                 </div>
               </div>
@@ -389,7 +402,7 @@ export default function HalamanDashboardAdmin({ onNavigate }) {
 
             {/* Grid Denah Per Lantai */}
             <div className="flex flex-col gap-6">
-              {FLOOR_PLANS.map((floor) => (
+              {floorPlans.map((floor) => (
                 <div key={floor.floorBadge} className="flex flex-col gap-3">
                   <div className="flex items-center gap-3">
                     <span className="px-2.5 py-0.5 bg-surface-container text-primary rounded font-label-sm text-label-sm tracking-wide">

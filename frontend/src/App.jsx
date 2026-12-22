@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useAuth } from "./context/AuthContext";
+import { api } from "./services/api";
 import HalamanBeranda from "./pages/HalamanBeranda";
 import HalamanDetailPemesanan from "./pages/HalamanDetailPemesanan";
 import HalamanKatalogProduk from "./pages/HalamanKatalogProduk";
@@ -12,104 +14,133 @@ import HalamanManajemenKamar from "./pages/Admin Pages/HalamanManajemenKamar";
 import HalamanRekapKeuangan from "./pages/Admin Pages/HalamanRekapKeuangan";
 import HalamanLaporanKerusakanAdmin from "./pages/Admin Pages/HalamanLaporanKerusakanAdmin";
 
-/**
- * Komponen App (Root Aplikasi KostHub)
- * Mengatur perpindahan tampilan untuk 2 sisi aplikasi:
- *
- * 1. Sisi Penghuni & Publik (`src/pages/`):
- *    - "beranda"  : HalamanBeranda (landing page utama beserta katalog ringkas & layanan)
- *    - "katalog"  : HalamanKatalogProduk (daftar lengkap 8 unit kamar + komparasi & survey)
- *    - "detail"   : HalamanDetailPemesanan (ringkasan pesanan & pembayaran dari tombol "Pesan Sekarang")
- *    - "profil"   : HalamanProfilPenghuni (portal profil, kontrak sewa, dan pop-up edit data)
- *    - "tagihan"  : HalamanRiwayatPembayaran (riwayat transaksi, filter, kuitansi, & pembayaran tagihan)
- *    - "layanan"  : HalamanLaporanKerusakan (form laporan kerusakan fasilitas & riwayat tiket)
- *
- * 2. Sisi Pemilik / Admin (`src/pages/Admin Pages/`):
- *    - "admin-dashboard" : HalamanDashboardAdmin (ringkasan KPI & denah okupansi kamar)
- *    - "admin-penghuni"  : HalamanManajemenPenghuni (tabel penghuni, verifikasi KTP)
- *    - "admin-kamar"     : HalamanManajemenKamar (CRUD unit kamar, popup tambah/edit/hapus)
- *    - "admin-keuangan"  : HalamanRekapKeuangan (rekap pendapatan, grafik arus kas, mutasi)
- *    - "admin-perbaikan" : HalamanLaporanKerusakanAdmin (rekap laporan kerusakan & penugasan teknisi)
- *
- * 3. Autentikasi Bersama:
- *    - "login" / "register" : HalamanLoginRegister (mendukung peran Penghuni & Pemilik Kost)
- */
+const TENANT_PAGES = ["detail", "profil", "tagihan", "layanan"];
+const ADMIN_PAGES = [
+  "admin-dashboard",
+  "admin-penghuni",
+  "admin-kamar",
+  "admin-keuangan",
+  "admin-perbaikan",
+];
+
 export default function App() {
-  // State halaman aktif saat ini
+  const { isAuthenticated, isAdmin, loading } = useAuth();
   const [currentPage, setCurrentPage] = useState("beranda");
-
-  // State peran awal saat membuka halaman Login / Register ("tenant" | "owner")
+  const [pendingPage, setPendingPage] = useState(null);
   const [authInitialRole, setAuthInitialRole] = useState("tenant");
-
-  // State unit kamar yang dipilih saat tombol "Pesan Sekarang" diklik di Halaman Katalog
   const [selectedOrderUnit, setSelectedOrderUnit] = useState(null);
 
-  // Fungsi navigasi terpusat yang diteruskan ke Navbar, Footer, dan semua halaman
+  // Sync payment status if returning from Midtrans redirect URL
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const orderId = params.get("order_id");
+    if (params.get("payment") === "finish" && orderId && isAuthenticated) {
+      api
+        .checkMidtransStatus(orderId)
+        .catch(() => {})
+        .finally(() => {
+          window.history.replaceState({}, "", window.location.pathname);
+          setCurrentPage("tagihan");
+        });
+    }
+  }, [isAuthenticated]);
+
   function handleNavigate(targetPage, sectionHref, initialRole = "tenant") {
     if (targetPage === "login" || targetPage === "register") {
       setAuthInitialRole(initialRole);
+      setCurrentPage(targetPage);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    // RBAC Route Guards
+    if (ADMIN_PAGES.includes(targetPage) && (!isAuthenticated || !isAdmin)) {
+      setPendingPage(targetPage);
+      setAuthInitialRole("owner");
+      setCurrentPage("login");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    if (TENANT_PAGES.includes(targetPage) && !isAuthenticated) {
+      setPendingPage(targetPage);
+      setAuthInitialRole("tenant");
+      setCurrentPage("login");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
     }
 
     setCurrentPage(targetPage);
 
-    // Gulirkan layar ke atas saat berpindah ke halaman selain anchor beranda
     if (!sectionHref || targetPage !== "beranda") {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
-    // Jika menargetkan section tertentu di beranda, gulir ke elemen setelah render
     const targetId = sectionHref.replace("#", "");
     requestAnimationFrame(() => {
       document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth" });
     });
   }
 
-  // Handler saat tombol "Pesan Sekarang" diklik pada kartu katalog produk
   function handleOrderUnit(unit) {
     setSelectedOrderUnit(unit);
+    if (!isAuthenticated) {
+      setPendingPage("detail");
+      setAuthInitialRole("tenant");
+      setCurrentPage("login");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     handleNavigate("detail");
   }
 
-  // Handler setelah pengguna berhasil masuk/daftar pada sisi Penghuni
   function handleAuthSuccess(role) {
-    if (role === "tenant") {
-      handleNavigate("profil");
-    } else if (role === "owner") {
-      handleNavigate("admin-dashboard");
+    if (role === "owner" || role === "admin") {
+      const next =
+        pendingPage && ADMIN_PAGES.includes(pendingPage)
+          ? pendingPage
+          : "admin-dashboard";
+      setPendingPage(null);
+      setCurrentPage(next);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
     }
+
+    const next =
+      pendingPage && TENANT_PAGES.includes(pendingPage) ? pendingPage : "profil";
+    setPendingPage(null);
+    setCurrentPage(next);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  // ============================================================================
-  // RENDER HALAMAN SISI ADMIN / PEMILIK
-  // ============================================================================
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f8f9ff] text-[#00685f]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#00685f]/20 border-t-[#00685f]" />
+          <span className="text-sm font-semibold">Memuat NgeKost-In...</span>
+        </div>
+      </div>
+    );
+  }
 
-  // Render halaman Dashboard Admin
   if (currentPage === "admin-dashboard") {
     return <HalamanDashboardAdmin onNavigate={handleNavigate} />;
   }
-
-  // Render halaman Manajemen Penghuni Admin
   if (currentPage === "admin-penghuni") {
     return <HalamanManajemenPenghuni onNavigate={handleNavigate} />;
   }
-
-  // Render halaman Manajemen Kamar Admin
   if (currentPage === "admin-kamar") {
     return <HalamanManajemenKamar onNavigate={handleNavigate} />;
   }
-
-  // Render halaman Rekap Keuangan Admin
   if (currentPage === "admin-keuangan") {
     return <HalamanRekapKeuangan onNavigate={handleNavigate} />;
   }
-
-  // Render halaman Laporan Kerusakan & Manajemen Servis Admin
   if (currentPage === "admin-perbaikan") {
     return <HalamanLaporanKerusakanAdmin onNavigate={handleNavigate} />;
   }
 
-  // Render halaman autentikasi saat pengguna memilih Masuk atau Daftar Akun
   if (currentPage === "login" || currentPage === "register") {
     return (
       <HalamanLoginRegister
@@ -123,7 +154,6 @@ export default function App() {
     );
   }
 
-  // Render halaman Katalog Produk
   if (currentPage === "katalog") {
     return (
       <HalamanKatalogProduk
@@ -133,7 +163,6 @@ export default function App() {
     );
   }
 
-  // Render halaman Detail Pemesanan Produk (muncul saat "Pesan Sekarang" diklik)
   if (currentPage === "detail") {
     return (
       <HalamanDetailPemesanan
@@ -144,21 +173,17 @@ export default function App() {
     );
   }
 
-  // Render halaman Portal Profil Penghuni
   if (currentPage === "profil") {
     return <HalamanProfilPenghuni onNavigate={handleNavigate} />;
   }
 
-  // Render halaman Riwayat Pembayaran & Tagihan Sewa
   if (currentPage === "tagihan") {
     return <HalamanRiwayatPembayaran onNavigate={handleNavigate} />;
   }
 
-  // Render halaman Layanan Laporan Kerusakan & Tiket Komplain
   if (currentPage === "layanan") {
     return <HalamanLaporanKerusakan onNavigate={handleNavigate} />;
   }
 
-  // Render halaman beranda sebagai tampilan default aplikasi
   return <HalamanBeranda onNavigate={handleNavigate} />;
 }

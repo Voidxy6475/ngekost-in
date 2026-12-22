@@ -4,6 +4,7 @@ import Footer from "../components/Footer";
 import Icon from "../components/Icon";
 import Navbar from "../components/Navbar";
 import { CATALOG_UNITS } from "../data/katalogData";
+import { api } from "../services/api";
 
 /**
  * HalamanKatalogProduk
@@ -19,8 +20,39 @@ export default function HalamanKatalogProduk({ onNavigate, onOrderUnit }) {
   // STATE HALAMAN KATALOG PRODUK
   // ==========================================================================
 
-  // State kriteria pengurutan daftar kamar
+  // State kriteria pengurutan & daftar kamar dari MongoDB
   const [sortBy, setSortBy] = useState("recommended");
+  const [units, setUnits] = useState(CATALOG_UNITS);
+  const [loadingUnits, setLoadingUnits] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getRooms()
+      .then((res) => {
+        if (!active || !Array.isArray(res.data) || res.data.length === 0) return;
+        const list = res.data.map((r) => ({
+          ...r,
+          code: r.code || `Kamar ${r.room_number}`,
+          floorDetail: r.floor_detail || `${r.code} • ${r.floor}`,
+          locationDesc: r.location_desc || "Gedung Utama NgeKost-In Sentral, Cilandak Barat, Jakarta Selatan.",
+          sizeSqm: r.size_sqm ?? 12,
+          type: r.gender_type || r.type || "Campur",
+          tags: Array.isArray(r.tags) ? r.tags : Array.isArray(r.facilities) ? r.facilities : [],
+          detailFacilities: Array.isArray(r.detail_facilities) ? r.detail_facilities : [],
+          image: r.image || (Array.isArray(r.images) ? r.images[0] : "") || CATALOG_UNITS[0].image,
+        }));
+        const featured = list.filter((r) => r.is_catalog_featured);
+        setUnits(featured.length > 0 ? featured : list);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingUnits(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // State modal komparasi fasilitas kamar & gedung
   const [isComparisonOpen, setIsComparisonOpen] = useState(false);
@@ -59,7 +91,7 @@ export default function HalamanKatalogProduk({ onNavigate, onOrderUnit }) {
 
   // Menghasilkan daftar unit kamar yang telah diurutkan sesuai pilihan pengguna
   const sortedUnits = useMemo(() => {
-    const list = [...CATALOG_UNITS];
+    const list = [...units];
     if (sortBy === "price-asc") {
       return list.sort((a, b) => a.price - b.price);
     }
@@ -70,7 +102,7 @@ export default function HalamanKatalogProduk({ onNavigate, onOrderUnit }) {
       return list.sort((a, b) => b.sizeSqm - a.sizeSqm);
     }
     return list;
-  }, [sortBy]);
+  }, [units, sortBy]);
 
   // Membuka modal survey dan mereset input tanggal/WA
   function handleOpenSurvey(unitTitle) {
@@ -80,23 +112,44 @@ export default function HalamanKatalogProduk({ onNavigate, onOrderUnit }) {
     setSurveyWa("");
   }
 
-  // Menangani pengajuan jadwal survey unit
-  function handleSurveySubmit(event) {
+  // Menangani pengajuan jadwal survey unit ke MongoDB
+  async function handleSurveySubmit(event) {
     event.preventDefault();
     const targetUnit = surveyUnitName;
-    setSurveyUnitName("");
-    showToastMessage(
-      "Jadwal Survey Diajukan",
-      `Tim kami akan menghubungi nomor ${surveyWa} dalam 15 menit untuk survey ${targetUnit}.`
-    );
+    try {
+      const res = await api.createSurvey({
+        type: "survey",
+        room_title: targetUnit,
+        mode: surveyMode,
+        date: surveyDate,
+        time_slot: surveyTime,
+        whatsapp: surveyWa,
+      });
+      setSurveyUnitName("");
+      showToastMessage("Jadwal Survey Diajukan", res.message);
+    } catch (err) {
+      showToastMessage("Gagal Mengajukan Survey", err.message);
+    }
   }
 
   // Menangani klik tombol Waiting List pada kamar yang masih terisi
-  function handleWaitingList(unit) {
-    showToastMessage(
-      "Terdaftar di Waiting List",
-      `Anda masuk antrean prioritas untuk ${unit.title}. Kami akan kabari begitu unit tersedia.`
+  async function handleWaitingList(unit) {
+    const wa = window.prompt(
+      `Masukkan nomor WhatsApp Anda untuk antrean waiting list ${unit.title}:`,
+      "0812"
     );
+    if (!wa) return;
+    try {
+      const res = await api.createSurvey({
+        type: "waiting_list",
+        room_id: unit.id,
+        room_title: unit.title,
+        whatsapp: wa.trim(),
+      });
+      showToastMessage("Terdaftar di Waiting List", res.message);
+    } catch (err) {
+      showToastMessage("Gagal Mendaftar Waiting List", err.message);
+    }
   }
 
   return (

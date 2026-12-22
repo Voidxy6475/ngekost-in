@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useAuth } from "../context/AuthContext";
 import Icon from "./Icon";
+import NotificationBell from "./NotificationBell";
 
-// Daftar menu navigasi sidebar untuk sisi Pemilik / Admin KostHub
 const ADMIN_NAV_LINKS = [
   { label: "Dashboard", icon: "grid_view", page: "admin-dashboard" },
   { label: "Data Penghuni", icon: "group", page: "admin-penghuni" },
@@ -10,20 +11,6 @@ const ADMIN_NAV_LINKS = [
   { label: "Rekap Perbaikan", icon: "build", page: "admin-perbaikan" },
 ];
 
-/**
- * Komponen NavbarAdmin
- * Menyediakan navigasi lengkap untuk seluruh halaman sisi Pemilik / Admin, terdiri dari:
- * - Sidebar kiri tetap (brand KostHub Admin Panel, menu navigasi, dan tombol Keluar)
- * - Topbar atas tetap (kolom pencarian global, tombol notifikasi, dan profil Pemilik Kost)
- * - Drawer responsif untuk layar mobile/tablet
- *
- * Props:
- * - activePage: identifier halaman admin yang sedang aktif
- * - onNavigate: callback navigasi terpusat dari App.jsx
- * - searchQuery: nilai teks pencarian global pada topbar (opsional)
- * - onSearchChange: callback saat input pencarian berubah (opsional)
- * - children: konten utama halaman admin yang dibungkus oleh layout navbar ini
- */
 export default function NavbarAdmin({
   activePage = "admin-dashboard",
   onNavigate,
@@ -31,65 +18,24 @@ export default function NavbarAdmin({
   onSearchChange,
   children,
 }) {
-  // State untuk membuka/menutup sidebar di layar kecil (mobile/tablet)
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { user, logout } = useAuth();
 
-  // State notifikasi toast saat menu admin yang belum tersedia atau lonceng diklik
-  const [notice, setNotice] = useState("");
-  const noticeTimerRef = useRef(null);
-
-  // Bersihkan timer notifikasi saat komponen dibongkar
-  useEffect(() => {
-    return () => {
-      if (noticeTimerRef.current) {
-        clearTimeout(noticeTimerRef.current);
-      }
-    };
-  }, []);
-
-  // Menampilkan pemberitahuan singkat pada pojok kanan bawah
-  function showNotice(message) {
-    if (noticeTimerRef.current) {
-      clearTimeout(noticeTimerRef.current);
-    }
-    setNotice(message);
-    noticeTimerRef.current = setTimeout(() => {
-      setNotice("");
-    }, 2800);
-  }
-
-  // Menangani klik menu navigasi sidebar admin
   function handleMenuClick(event, item) {
     event.preventDefault();
     setSidebarOpen(false);
-
-    // Halaman admin yang sudah tersedia di proyek
-    const availablePages = [
-      "admin-dashboard",
-      "admin-penghuni",
-      "admin-kamar",
-      "admin-keuangan",
-      "admin-perbaikan",
-    ];
-    if (availablePages.includes(item.page)) {
-      onNavigate?.(item.page);
-      return;
-    }
-
-    // Menu lain yang akan ditambahkan pada tahap berikutnya
-    showNotice(`Halaman "${item.label}" siap ditambahkan di src/pages/Admin Pages/.`);
+    onNavigate?.(item.page);
   }
 
-  // Menangani tombol Keluar untuk kembali ke Beranda landing page
-  function handleLogoutClick(event) {
+  async function handleLogoutClick(event) {
     event.preventDefault();
     setSidebarOpen(false);
+    await logout();
     onNavigate?.("beranda");
   }
 
   return (
     <div className="min-h-screen bg-surface font-body-md text-on-surface antialiased">
-      {/* Backdrop Sidebar Mobile */}
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-40 bg-inverse-surface/40 backdrop-blur-sm lg:hidden"
@@ -97,16 +43,12 @@ export default function NavbarAdmin({
         />
       )}
 
-      {/* ====================================================================
-          SIDEBAR KIRI ADMIN PANEL
-          ==================================================================== */}
       <aside
         className={`fixed left-0 top-0 h-full w-64 bg-surface-container-low z-50 flex flex-col justify-between py-space-lg shadow-[0_1px_8px_rgba(0,0,0,0.03)] transition-transform duration-200 lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         <div className="flex flex-col gap-space-lg">
-          {/* Header Brand KostHub Admin Panel */}
           <div className="px-space-lg flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#00685f] text-white">
@@ -122,7 +64,6 @@ export default function NavbarAdmin({
               </div>
             </div>
 
-            {/* Tombol Tutup Sidebar di Mobile */}
             <button
               type="button"
               aria-label="Tutup menu admin"
@@ -133,7 +74,6 @@ export default function NavbarAdmin({
             </button>
           </div>
 
-          {/* Daftar Menu Navigasi Admin */}
           <nav className="flex flex-col gap-1 px-space-md">
             {ADMIN_NAV_LINKS.map((item) => {
               const isActive = activePage === item.page;
@@ -159,12 +99,23 @@ export default function NavbarAdmin({
           </nav>
         </div>
 
-        {/* Bagian Bawah Sidebar: Tombol Keluar */}
         <div className="px-space-md flex flex-col gap-space-xs">
           <a
             href="#beranda"
-            onClick={handleLogoutClick}
+            onClick={(e) => {
+              e.preventDefault();
+              setSidebarOpen(false);
+              onNavigate?.("beranda");
+            }}
             className="flex items-center gap-3 px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all"
+          >
+            <Icon className="text-[20px]">public</Icon>
+            <span className="font-label-lg text-label-lg">Lihat Web Publik</span>
+          </a>
+          <a
+            href="#logout"
+            onClick={handleLogoutClick}
+            className="flex items-center gap-3 px-space-md py-space-sm rounded-xl text-on-surface-variant hover:bg-error-container/50 hover:text-error transition-all"
           >
             <Icon className="text-[20px]">logout</Icon>
             <span className="font-label-lg text-label-lg">Keluar</span>
@@ -172,13 +123,8 @@ export default function NavbarAdmin({
         </div>
       </aside>
 
-      {/* ====================================================================
-          AREA KONTEN KANAN (TOPBAR + KONTEN HALAMAN ADMIN)
-          ==================================================================== */}
       <div className="lg:pl-64">
-        {/* Topbar Tetap Admin */}
         <header className="fixed top-0 left-0 lg:left-64 right-0 h-16 bg-surface/85 backdrop-blur-md z-40 flex items-center justify-between px-margin md:px-space-xl shadow-[0_1px_8px_rgba(0,0,0,0.03)] gap-3">
-          {/* Kiri: Tombol Hamburger Mobile + Kotak Pencarian Global */}
           <div className="flex items-center gap-3 flex-1 max-w-md">
             <button
               type="button"
@@ -201,31 +147,18 @@ export default function NavbarAdmin({
             </div>
           </div>
 
-          {/* Kanan: Notifikasi & Profil Pemilik Kost */}
           <div className="flex items-center gap-space-md shrink-0">
-            <button
-              type="button"
-              aria-label="Lihat notifikasi admin"
-              onClick={() =>
-                showNotice("3 notifikasi operasional: Tiket servis AC unit A01 aktif.")
-              }
-              className="relative w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors"
-            >
-              <Icon className="text-[22px]">notifications</Icon>
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-error" />
-            </button>
+            <NotificationBell />
 
             <div className="h-6 w-[1px] bg-outline-variant" />
 
             <div className="flex items-center gap-3">
-              <img
-                alt="Foto profil pemilik kost Rian Pratama"
-                className="w-8 h-8 rounded-full object-cover"
-                src="https://lh3.googleusercontent.com/aida-public/AB6AXuD4s3DSBw95zUDN4Z1R8Ogw8VNu6mK4Z5o-GByRJZjhZAWGv2YIbRmu5IiDi0z2naxX-PEkO5WmJetYL1xaDEMqwjm2Ku1UXLvLz5YYAPMslED_D0XGdOEWeZbwyOlb4xpeo7kPdM2swkxjYSK9NZiArSEw1KbAQ5acwmBqWOkNcKgH36PPkIjxTJEVsc0vQdYVbL4jv3Akyf8z9nZOqCSNERc0vS7ZwPyhX6lwWPg"
-              />
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-bold text-on-primary">
+                {(user?.name || "A").slice(0, 2).toUpperCase()}
+              </div>
               <div className="hidden md:flex flex-col text-left">
                 <span className="font-label-md text-label-md text-on-surface leading-none">
-                  Rian Pratama
+                  {user?.name || "Admin Kost"}
                 </span>
                 <span className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
                   Pemilik Kost
@@ -235,20 +168,8 @@ export default function NavbarAdmin({
           </div>
         </header>
 
-        {/* Konten Utama Halaman Admin */}
         <main className="w-full pt-16 bg-surface">{children}</main>
       </div>
-
-      {/* Notifikasi Toast Ringkas Navigasi Admin */}
-      {notice && (
-        <div
-          role="status"
-          className="fixed bottom-6 right-6 z-50 bg-inverse-surface text-inverse-on-surface px-space-md py-3 rounded-xl shadow-xl flex items-center gap-space-sm"
-        >
-          <Icon className="text-secondary-fixed text-[20px]">info</Icon>
-          <span className="font-body-sm text-body-sm">{notice}</span>
-        </div>
-      )}
     </div>
   );
 }

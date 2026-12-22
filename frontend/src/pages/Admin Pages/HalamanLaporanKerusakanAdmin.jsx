@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../../services/api";
 import Icon from "../../components/Icon";
 import NavbarAdmin from "../../components/NavbarAdmin";
 
@@ -592,20 +593,57 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
   // ==========================================================================
   // STATE TIKET, TEKNISI, PENCARIAN & MODAL POPUP
   // ==========================================================================
-  const [tickets, setTickets] = useState(INITIAL_TICKETS);
-  const [technicians, setTechnicians] = useState(INITIAL_TECHNICIANS);
+  const [tickets, setTickets] = useState([]);
+  const [technicians, setTechnicians] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [activePageNum, setActivePageNum] = useState(1);
 
-  // Tiket yang sedang dibuka untuk penugasan teknisi (null = modal kontak teknisi tertutup)
   const [assigningTicket, setAssigningTicket] = useState(null);
   const [showAddTechnicianModal, setShowAddTechnicianModal] = useState(false);
 
-  // Toast notifikasi aksi admin
   const [toast, setToast] = useState("");
   const toastTimerRef = useRef(null);
 
+  async function fetchMaintenanceAndTechs() {
+    try {
+      const [mRes, tRes] = await Promise.all([
+        api.getMaintenance(),
+        api.getTechnicians(),
+      ]);
+      if (Array.isArray(mRes.data)) {
+        setTickets(
+          mRes.data.map((r) => ({
+            id: r.ticket_code || r.id,
+            dbId: r.id,
+            time: r.time_display || "",
+            reporter: r.reporter_name || "Penghuni",
+            initials: (r.reporter_name || "P").slice(0, 2).toUpperCase(),
+            avatarClass: r.is_inventory
+              ? "bg-secondary-container text-on-secondary-container"
+              : "bg-surface-container text-primary",
+            unit: r.location_label || (r.room_code ? `Unit ${r.room_code}` : "Fasilitas Umum"),
+            phone: r.reporter_phone || "-",
+            isInventory: Boolean(r.is_inventory),
+            title: r.title,
+            description: r.description,
+            status: r.admin_status || "Belum Ditugaskan",
+            technician: r.technician || null,
+            photoUrl: r.photo_url || null,
+            cost: r.cost || 0,
+            technicianNotes: r.technician_notes || "",
+          }))
+        );
+      }
+      if (Array.isArray(tRes.data)) {
+        setTechnicians(tRes.data);
+      }
+    } catch (err) {
+      showToast(err.message || "Gagal memuat data laporan perbaikan.");
+    }
+  }
+
   useEffect(() => {
+    fetchMaintenanceAndTechs();
     return () => {
       if (toastTimerRef.current) {
         clearTimeout(toastTimerRef.current);
@@ -666,63 +704,77 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
     };
   }, [tickets]);
 
-  // Mengubah status pengerjaan langsung dari dropdown pada baris tabel
-  function handleStatusChange(ticketId, nextStatus) {
-    setTickets((prev) =>
-      prev.map((ticket) =>
-        ticket.id === ticketId ? { ...ticket, status: nextStatus } : ticket
-      )
-    );
-
-    if (nextStatus === "Selesai") {
-      showToast(
-        `Status tiket ${ticketId} diubah menjadi Selesai! Konfirmasi WhatsApp otomatis (FR-015) sedang dikirim ke penghuni.`
+  // Mengubah status pengerjaan langsung di MongoDB
+  async function handleStatusChange(ticketId, nextStatus) {
+    const target = tickets.find((t) => t.id === ticketId);
+    const dbId = target?.dbId || ticketId;
+    try {
+      await api.updateMaintenance(dbId, { admin_status: nextStatus });
+      setTickets((prev) =>
+        prev.map((ticket) =>
+          ticket.id === ticketId ? { ...ticket, status: nextStatus } : ticket
+        )
       );
-    } else {
       showToast(`Status tiket ${ticketId} diperbarui menjadi "${nextStatus}".`);
+    } catch (err) {
+      showToast(err.message || "Gagal memperbarui status tiket.");
     }
   }
 
-  // Menugaskan teknisi yang dipilih dari pop up daftar kontak teknisi ke tiket aktif
-  function handleAssignTechnician(tech) {
+  // Menugaskan teknisi di MongoDB
+  async function handleAssignTechnician(tech) {
     if (!assigningTicket) return;
-
     const targetTicketId = assigningTicket.id;
-    setTickets((prev) =>
-      prev.map((ticket) =>
-        ticket.id === targetTicketId
-          ? {
-            ...ticket,
-            status:
-              ticket.status === "Belum Ditugaskan" ||
-                ticket.status === "Baru Masuk"
-                ? "Ditugaskan"
-                : ticket.status,
-            technician: {
-              id: tech.id,
-              name: tech.shortName,
-              initials: tech.initials,
-              specialty: tech.shortSpecialty,
-              avatarClass: tech.avatarClass,
-            },
-          }
-          : ticket
-      )
-    );
-
-    setAssigningTicket(null);
-    showToast(
-      `${tech.name} berhasil ditugaskan ke tiket ${targetTicketId}.`
-    );
+    const dbId = assigningTicket.dbId || targetTicketId;
+    try {
+      const res = await api.updateMaintenance(dbId, {
+        technician_id: tech.id,
+        admin_status:
+          assigningTicket.status === "Belum Ditugaskan" ||
+          assigningTicket.status === "Baru Masuk"
+            ? "Ditugaskan"
+            : assigningTicket.status,
+      });
+      setTickets((prev) =>
+        prev.map((ticket) =>
+          ticket.id === targetTicketId
+            ? {
+                ...ticket,
+                status: res.data?.admin_status || "Ditugaskan",
+                technician: res.data?.technician || {
+                  id: tech.id,
+                  name: tech.shortName || tech.name,
+                  initials: tech.initials,
+                  specialty: tech.shortSpecialty || tech.specialty,
+                  avatarClass: tech.avatarClass,
+                },
+              }
+            : ticket
+        )
+      );
+      setAssigningTicket(null);
+      showToast(`${tech.name} berhasil ditugaskan ke tiket ${targetTicketId}.`);
+    } catch (err) {
+      showToast(err.message || "Gagal menugaskan teknisi.");
+    }
   }
 
-  // Menyimpan data teknisi baru dari pop up tambah data teknisi
-  function handleSaveNewTechnician(newTechnician) {
-    setTechnicians((prev) => [newTechnician, ...prev]);
-    setShowAddTechnicianModal(false);
-    showToast(
-      `Kontak teknisi "${newTechnician.name}" berhasil ditambahkan ke direktori sistem KostHub!`
-    );
+  // Menyimpan data teknisi baru ke MongoDB
+  async function handleSaveNewTechnician(newTechnician) {
+    try {
+      const res = await api.createTechnician({
+        name: newTechnician.name,
+        specialty: newTechnician.specialty,
+        partnership: newTechnician.partnership,
+        phone_display: newTechnician.phoneDisplay,
+        location: newTechnician.location,
+      });
+      setTechnicians((prev) => [res.data, ...prev]);
+      setShowAddTechnicianModal(false);
+      showToast(`Kontak teknisi "${newTechnician.name}" berhasil disimpan ke MongoDB!`);
+    } catch (err) {
+      showToast(err.message || "Gagal menyimpan teknisi baru.");
+    }
   }
 
   return (

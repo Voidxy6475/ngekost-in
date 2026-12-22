@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useAuth } from "../context/AuthContext";
 import Icon from "../components/Icon";
 
 /**
@@ -46,8 +47,11 @@ export default function HalamanLoginRegister({
 
   // State nama file KTP yang dipilih (khusus pendaftaran penghuni)
   const [ktpFileName, setKtpFileName] = useState("");
+  const [ktpFile, setKtpFile] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const ktpInputRef = useRef(null);
   const redirectTimerRef = useRef(null);
+  const { login, register } = useAuth();
 
   // State notifikasi feedback interaktif setelah aksi pengguna
   const [feedback, setFeedback] = useState(null);
@@ -79,40 +83,72 @@ export default function HalamanLoginRegister({
     setFeedback(null);
   }
 
-  // Menangani pemilihan file foto KTP dari input file tersembunyi
+  // Menangani pemilihan file foto KTP dari input file tersembunyi + validasi langsung
   function handleKtpChange(event) {
     const selectedFile = event.target.files?.[0];
-    if (selectedFile) {
-      setKtpFileName(selectedFile.name);
+    if (!selectedFile) return;
+
+    const allowedExt = ["jpg", "jpeg", "png", "pdf"];
+    const ext = selectedFile.name.split(".").pop()?.toLowerCase() || "";
+    const maxBytes = 5 * 1024 * 1024; // 5MB
+
+    if (!allowedExt.includes(ext)) {
+      setFeedback({
+        type: "error",
+        message: "Format file KTP tidak didukung. Gunakan JPG, JPEG, PNG, atau PDF.",
+      });
+      event.target.value = "";
+      return;
     }
+
+    if (selectedFile.size > maxBytes) {
+      setFeedback({
+        type: "error",
+        message: "Ukuran file KTP terlalu besar. Maksimal 5MB.",
+      });
+      event.target.value = "";
+      return;
+    }
+
+    setFeedback(null);
+    setKtpFileName(selectedFile.name);
+    setKtpFile(selectedFile);
   }
 
-  // Menangani pengiriman form Login
-  function handleLoginSubmit(event) {
+  // Menangani pengiriman form Login ke API JWT MongoDB
+  async function handleLoginSubmit(event) {
     event.preventDefault();
-    const roleLabel =
-      role === "tenant" ? "Calon / Penghuni Kost" : "Pemilik / Pengelola Kost";
-    setFeedback({
-      type: "success",
-      message:
-        role === "tenant"
-          ? `Permintaan masuk sebagai ${roleLabel} untuk "${loginIdentifier}" berhasil diproses. Mengalihkan...`
-          : `Permintaan masuk sebagai ${roleLabel} untuk "${loginIdentifier}" berhasil diproses.`,
-    });
-
-    if (role === "tenant" && onAuthSuccess) {
-      if (redirectTimerRef.current) {
-        clearTimeout(redirectTimerRef.current);
-      }
+    setFeedback(null);
+    setSubmitting(true);
+    try {
+      const user = await login({
+        email: loginIdentifier.trim(),
+        password: loginPassword,
+        role: role === "owner" ? "owner" : "tenant",
+      });
+      const resolvedRole = user.role === "admin" ? "owner" : "tenant";
+      setFeedback({
+        type: "success",
+        message: `Selamat datang, ${user.name}! Mengalihkan ke dashboard...`,
+      });
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
       redirectTimerRef.current = setTimeout(() => {
-        onAuthSuccess(role);
-      }, 600);
+        onAuthSuccess?.(resolvedRole);
+      }, 400);
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: err.message || "Gagal masuk. Periksa kembali email dan kata sandi Anda.",
+      });
+    } finally {
+      setSubmitting(false);
     }
   }
 
-  // Menangani pengiriman form Register dengan validasi dasar sandi
-  function handleRegisterSubmit(event) {
+  // Menangani pengiriman form Register ke API JWT MongoDB (+ upload KTP opsional)
+  async function handleRegisterSubmit(event) {
     event.preventDefault();
+    setFeedback(null);
 
     if (regPassword.length < 8) {
       setFeedback({
@@ -130,23 +166,34 @@ export default function HalamanLoginRegister({
       return;
     }
 
-    const roleLabel =
-      role === "tenant" ? "Penghuni Baru" : "Pengelola / Pemilik Kost";
-    setFeedback({
-      type: "success",
-      message:
-        role === "tenant"
-          ? `Pendaftaran akun ${roleLabel} atas nama "${regName}" berhasil dikirim. Mengalihkan...`
-          : `Pendaftaran akun ${roleLabel} atas nama "${regName}" berhasil dikirim.`,
-    });
-
-    if (role === "tenant" && onAuthSuccess) {
-      if (redirectTimerRef.current) {
-        clearTimeout(redirectTimerRef.current);
+    setSubmitting(true);
+    try {
+      const formData = new FormData();
+      formData.append("name", regName.trim());
+      formData.append("phone", regWa.trim());
+      formData.append("email", regEmail.trim());
+      formData.append("password", regPassword);
+      formData.append("role", "tenant");
+      if (ktpFile) {
+        formData.append("id_card", ktpFile);
       }
+
+      const user = await register(formData);
+      setFeedback({
+        type: "success",
+        message: `Pendaftaran akun "${user.name}" berhasil! Mengalihkan ke Portal Penghuni...`,
+      });
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
       redirectTimerRef.current = setTimeout(() => {
-        onAuthSuccess(role);
-      }, 600);
+        onAuthSuccess?.(user.role === "admin" ? "owner" : "tenant");
+      }, 500);
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: err.message || "Gagal mendaftarkan akun. Silakan coba lagi.",
+      });
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -687,7 +734,7 @@ export default function HalamanLoginRegister({
                             <input
                               ref={ktpInputRef}
                               type="file"
-                              accept="image/*"
+                              accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
                               onChange={handleKtpChange}
                               className="hidden"
                             />
@@ -708,7 +755,7 @@ export default function HalamanLoginRegister({
                                     : "Klik untuk ambil foto atau browse file"}
                                 </p>
                                 <p className="font-body-sm text-body-sm text-on-surface-variant">
-                                  Format JPG, PNG (Maks. 5MB) - Terenkripsi
+                                  Format JPG, PNG, PDF (Maks. 5MB) - Terenkripsi
                                   SHA-256
                                 </p>
                               </div>

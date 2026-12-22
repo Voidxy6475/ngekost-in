@@ -3,6 +3,7 @@ import Footer from "../components/Footer";
 import Icon from "../components/Icon";
 import Navbar from "../components/Navbar";
 import { CATALOG_UNITS } from "../data/katalogData";
+import { api, openMidtransSnap } from "../services/api";
 
 // Pilihan paket durasi sewa beserta persentase diskon masing-masing
 const DURATION_OPTIONS = [
@@ -126,17 +127,58 @@ export default function HalamanDetailPemesanan({
   const discountAmount = Math.round(grossRoomTotal * selectedDiscountRate);
   const grandTotal = grossRoomTotal - discountAmount;
 
-  // Menangani klik tombol "Lanjut ke Pembayaran"
-  function handleProceedToPayment() {
+  // Menangani klik tombol "Lanjut ke Pembayaran" (Buat transaksi MongoDB + Midtrans Snap)
+  async function handleProceedToPayment() {
     setIsProcessingPayment(true);
-    setTimeout(() => {
+    try {
+      const res = await api.createTransaction({
+        room_id: selectedUnit.id || selectedUnit.room_number || selectedUnit.code,
+        start_date: checkInDate,
+        period_months: selectedDuration,
+        payment_method: "midtrans",
+        description: `Sewa ${selectedUnit.code || selectedUnit.title} (${selectedDuration} Bulan)`,
+      });
+
+      const snapToken = res.data?.snap_token;
+      const orderId = res.data?.transaction?.order_id;
+      const redirectUrl = res.data?.redirect_url;
+
+      if (!snapToken) {
+        if (redirectUrl) {
+          window.open(redirectUrl, "_blank", "noopener,noreferrer");
+        }
+        showToast(
+          res.data?.snap_error ||
+            "Pesanan tersimpan di Riwayat Tagihan. Anda dapat membayar dari menu Tagihan."
+        );
+        setTimeout(() => onNavigate?.("tagihan"), 1200);
+        return;
+      }
+
+      await openMidtransSnap(snapToken, {
+        onSuccess: async () => {
+          if (orderId) await api.checkMidtransStatus(orderId).catch(() => {});
+          showToast("Pembayaran berhasil dikonfirmasi! Mengalihkan ke Riwayat Tagihan...");
+          setTimeout(() => onNavigate?.("tagihan"), 1000);
+        },
+        onPending: async () => {
+          if (orderId) await api.checkMidtransStatus(orderId).catch(() => {});
+          showToast("Menunggu penyelesaian pembayaran. Cek status di menu Tagihan.");
+          setTimeout(() => onNavigate?.("tagihan"), 1000);
+        },
+        onError: () => {
+          showToast("Pembayaran gagal diproses. Silakan coba lagi dari menu Tagihan.");
+        },
+        onClose: () => {
+          showToast("Popup ditutup. Transaksi tersimpan di menu Tagihan.");
+          setTimeout(() => onNavigate?.("tagihan"), 1000);
+        },
+      });
+    } catch (err) {
+      showToast(err.message || "Gagal membuat pemesanan.");
+    } finally {
       setIsProcessingPayment(false);
-      showToast(
-        `Pesanan ${selectedUnit.title} (${formatIDR(
-          grandTotal
-        )}) siap dilanjutkan ke gateway pembayaran.`
-      );
-    }, 700);
+    }
   }
 
   return (

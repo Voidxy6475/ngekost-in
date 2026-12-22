@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { api, openMidtransSnap } from "../services/api";
 import Footer from "../components/Footer";
 import Icon from "../components/Icon";
 import Navbar from "../components/Navbar";
@@ -79,9 +80,13 @@ export default function HalamanRiwayatPembayaran({ onNavigate }) {
   // ==========================================================================
   // STATE FILTER, TRANSAKSI & MODAL
   // ==========================================================================
-  const [transactions, setTransactions] = useState(INITIAL_TRANSACTIONS);
-  const [filterYear, setFilterYear] = useState("2024");
+  const [transactions, setTransactions] = useState([]);
+  const [loadingTrx, setLoadingTrx] = useState(true);
+  const [filterYear, setFilterYear] = useState("ALL");
   const [filterStatus, setFilterStatus] = useState("ALL");
+  const [activePayTrx, setActivePayTrx] = useState(null);
+  const [proofFile, setProofFile] = useState(null);
+  const [isPayingMidtrans, setIsPayingMidtrans] = useState(false);
 
   // State modal aktif: kuitansi, bayar tagihan, bukti transfer, dan panduan VA
   const [selectedReceipt, setSelectedReceipt] = useState(null);
@@ -100,8 +105,45 @@ export default function HalamanRiwayatPembayaran({ onNavigate }) {
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
 
-  // Bersihkan timer toast saat komponen dibongkar
+  function mapTrxFromApi(t) {
+    return {
+      id: t.id,
+      order_id: t.order_id,
+      invoice: t.invoice_number || t.invoice,
+      date: t.date,
+      fullDate: t.full_date || t.date,
+      time: t.time || "",
+      year: t.year || "2026",
+      period: t.period || `${t.period_months || 1} Bulan`,
+      description: t.description || "Sewa Kamar",
+      amount: t.amount_formatted || `Rp ${Number(t.amount || 0).toLocaleString("id-ID")}`,
+      rawAmount: Number(t.amount || 0),
+      method: t.payment_channel || (t.payment_method === "manual" ? "Transfer Manual" : "Midtrans Snap"),
+      status: t.ui_status === "BELUM_BAYAR" ? "DITOLAK" : t.ui_status || "LUNAS",
+      rawStatus: t.status,
+      room_code: t.room_code,
+      snap_token: t.snap_token,
+      admin_note: t.admin_note,
+    };
+  }
+
+  async function fetchTransactions() {
+    setLoadingTrx(true);
+    try {
+      const res = await api.getTransactions();
+      const mapped = (res.data || []).map(mapTrxFromApi);
+      setTransactions(mapped);
+      const pending = mapped.find((item) => item.rawStatus !== "Lunas" && item.rawStatus !== "Menunggu Verifikasi");
+      if (pending) setActivePayTrx(pending);
+    } catch (err) {
+      showToastMessage("Gagal Memuat Transaksi", err.message);
+    } finally {
+      setLoadingTrx(false);
+    }
+  }
+
   useEffect(() => {
+    fetchTransactions();
     return () => {
       if (toastTimerRef.current) {
         clearTimeout(toastTimerRef.current);
@@ -136,42 +178,115 @@ export default function HalamanRiwayatPembayaran({ onNavigate }) {
     setFilterStatus("ALL");
   }
 
-  // Menangani klik baris transaksi (buka kuitansi jika lunas, atau modal bayar jika gagal)
+  // Menangani klik baris transaksi (buka kuitansi jika lunas, atau modal bayar jika belum lunas)
   function handleRowClick(item) {
     if (item.status === "LUNAS") {
       setSelectedReceipt(item);
       return;
     }
+    setActivePayTrx(item);
     setIsPaymentModalOpen(true);
   }
 
-  // Menangani konfirmasi pembayaran simulasi dari modal QRIS/VA
-  function handleConfirmPayment() {
-    setIsPaymentModalOpen(false);
-    showToastMessage(
-      "Pembayaran Dikonfirmasi",
-      "Pembayaran tagihan Desember Rp 1.850.000 berhasil diverifikasi."
-    );
+  // Membuka popup Midtrans Snap nyata untuk transaksi yang dipilih
+  async function handleConfirmPayment() {
+    const target =
+      activePayTrx ||
+      transactions.find((t) => t.rawStatus !== "Lunas" && t.rawStatus !== "Menunggu Verifikasi");
+
+    if (!target) {
+      setIsPaymentModalOpen(false);
+      showToastMessage("Tidak Ada Tagihan Tertunggak", "Seluruh tagihan Anda saat ini sudah lunas.");
+      return;
+    }
+
+    setIsPayingMidtrans(true);
+    try {
+      const res = await api.createMidtransSnap({
+        transaction_id: target.id,
+        order_id: target.order_id,
+      });
+      const snapToken = res.data?.snap_token;
+      const orderId = res.data?.order_id;
+      const clientKey = res.data?.client_key;
+
+      setIsPaymentModalOpen(false);
+
+      if (!snapToken) {
+        throw new Error("Token Midtrans tidak tersedia.");
+      }
+
+      await openMidtransSnap(
+        snapToken,
+        {
+          onSuccess: async () => {
+            if (orderId) await api.checkMidtransStatus(orderId).catch(() => {});
+            await fetchTransactions();
+            showToastMessage(
+              "Pembayaran Berhasil (LUNAS)",
+              `Tagihan ${target.invoice} telah terkonfirmasi oleh Midtrans.`
+            );
+          },
+          onPending: async () => {
+            if (orderId) await api.checkMidtransStatus(orderId).catch(() => {});
+            await fetchTransactions();
+            showToastMessage(
+              "Menunggu Pembayaran",
+              "Selesaikan pembayaran Anda pada instruksi Midtrans."
+            );
+          },
+          onError: () => {
+            showToastMessage("Pembayaran Gagal", "Silakan ulangi pembayaran via Midtrans.");
+          },
+          onClose: async () => {
+            if (orderId) await api.checkMidtransStatus(orderId).catch(() => {});
+            fetchTransactions();
+          },
+        },
+        clientKey
+      );
+    } catch (err) {
+      showToastMessage("Gagal Membuka Midtrans", err.message);
+    } finally {
+      setIsPayingMidtrans(false);
+    }
   }
 
-  // Menangani pengiriman bukti transfer manual
-  function handleSubmitProof(event) {
+  // Menangani pengiriman bukti transfer manual ke MongoDB + upload file
+  async function handleSubmitProof(event) {
     event.preventDefault();
-    setTransactions((prev) =>
-      prev.map((item) =>
-        item.invoice === "INV-202412-DRF"
-          ? { ...item, status: "MENUNGGU", method: proofBank || "Transfer Manual" }
-          : item
-      )
-    );
-    setIsProofModalOpen(false);
-    setProofBank("");
-    setProofAccountName("");
-    setProofFileName("");
-    showToastMessage(
-      "Bukti Pembayaran Terkirim",
-      "Status transaksi diperbarui menjadi Menunggu Verifikasi."
-    );
+    const target =
+      activePayTrx ||
+      transactions.find((t) => t.rawStatus !== "Lunas") ||
+      transactions[0];
+
+    if (!target) {
+      showToastMessage("Tidak Ada Tagihan", "Belum ada tagihan yang bisa dilampirkan bukti transfer.");
+      return;
+    }
+
+    try {
+      const fd = new FormData();
+      fd.append("bank_name", proofBank || "Transfer Manual");
+      fd.append("account_name", proofAccountName);
+      if (proofFile) {
+        fd.append("payment_proof", proofFile);
+      }
+
+      await api.uploadPaymentProof(target.id, fd);
+      await fetchTransactions();
+      setIsProofModalOpen(false);
+      setProofBank("");
+      setProofAccountName("");
+      setProofFileName("");
+      setProofFile(null);
+      showToastMessage(
+        "Bukti Pembayaran Terkirim",
+        "Status transaksi diperbarui menjadi Menunggu Verifikasi."
+      );
+    } catch (err) {
+      showToastMessage("Gagal Mengirim Bukti", err.message);
+    }
   }
 
   // Pembantu badge status tabel transaksi
@@ -741,10 +856,13 @@ export default function HalamanRiwayatPembayaran({ onNavigate }) {
 
               <button
                 type="button"
+                disabled={isPayingMidtrans}
                 onClick={handleConfirmPayment}
-                className="w-full bg-secondary text-on-secondary font-label-lg text-label-lg py-3 rounded-xl shadow-md hover:opacity-95 transition-all"
+                className="w-full bg-secondary text-on-secondary font-label-lg text-label-lg py-3 rounded-xl shadow-md hover:opacity-95 transition-all disabled:opacity-60"
               >
-                Saya Sudah Menyelesaikan Pembayaran
+                {isPayingMidtrans
+                  ? "Menghubungkan ke Midtrans..."
+                  : "Bayar Sekarang via Midtrans Snap"}
               </button>
             </div>
           </div>
@@ -854,7 +972,10 @@ export default function HalamanRiwayatPembayaran({ onNavigate }) {
                     className="hidden"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
-                      if (file) setProofFileName(file.name);
+                      if (file) {
+                        setProofFileName(file.name);
+                        setProofFile(file);
+                      }
                     }}
                   />
                   <Icon className="text-[36px] text-primary mb-1">

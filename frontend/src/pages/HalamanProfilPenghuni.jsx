@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useAuth } from "../context/AuthContext";
+import { api } from "../services/api";
 import Footer from "../components/Footer";
 import Icon from "../components/Icon";
 import ModalEditPenghuni from "../components/ModalEditPenghuni";
@@ -27,8 +29,41 @@ export default function HalamanProfilPenghuni({ onNavigate }) {
   // STATE HALAMAN PROFIL PENGHUNI
   // ==========================================================================
 
-  // State data profil penghuni aktif
+  const { updateUserLocally } = useAuth();
   const [profilData, setProfilData] = useState(INITIAL_PROFIL_DATA);
+  const [activeRoom, setActiveRoom] = useState(null);
+  const [activeLease, setActiveLease] = useState(null);
+
+  useEffect(() => {
+    let mounted = true;
+    api
+      .getProfile()
+      .then((res) => {
+        if (!mounted || !res.data?.user) return;
+        const u = res.data.user;
+        setProfilData({
+          nama: u.name || INITIAL_PROFIL_DATA.nama,
+          nikFull: u.nik || "-",
+          nikMasked: u.nik_masked || "-",
+          whatsappLocal: u.whatsapp_local || "",
+          email: u.email || "",
+          alamatKtp: u.address_ktp || "Belum diisi",
+          emergencyRelation: u.emergency_relation || "Ibu Kandung",
+          emergencyName: u.emergency_name || "Belum diisi",
+          emergencyPhone: u.emergency_phone || u.emergency_contact || "-",
+          memberCode: u.member_code || "KST-NEW",
+          idCardUrl: u.id_card_url || null,
+          idCardStatus: u.id_card_status || "Pending Review",
+          avatarUrl: u.avatar_url || null,
+        });
+        setActiveRoom(res.data.room || null);
+        setActiveLease(res.data.active_lease || null);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // State untuk menampilkan/menyembunyikan nomor NIK secara utuh
   const [isNikRevealed, setIsNikRevealed] = useState(false);
@@ -70,28 +105,56 @@ export default function HalamanProfilPenghuni({ onNavigate }) {
     }, 3200);
   }
 
-  // Menyimpan pembaruan data diri & kontak darurat dari pop-up modal
-  function handleSaveProfil(updatedFields) {
-    setProfilData((prev) => ({
-      ...prev,
-      ...updatedFields,
-    }));
-    setIsEditModalOpen(false);
-    showToastMessage(
-      "Perubahan Berhasil Disimpan",
-      `Data profil ${profilData.nama} telah dimutakhirkan.`
-    );
+  // Menyimpan pembaruan data diri & kontak darurat ke MongoDB
+  async function handleSaveProfil(updatedFields) {
+    try {
+      const res = await api.updateProfile({
+        whatsapp_local: updatedFields.whatsappLocal,
+        email: updatedFields.email,
+        address_ktp: updatedFields.alamatKtp,
+        emergency_relation: updatedFields.emergencyRelation,
+        emergency_name: updatedFields.emergencyName,
+        emergency_phone: updatedFields.emergencyPhone,
+        emergency_contact: updatedFields.emergencyPhone,
+      });
+      setProfilData((prev) => ({
+        ...prev,
+        ...updatedFields,
+      }));
+      if (res.data) updateUserLocally(res.data);
+      setIsEditModalOpen(false);
+      showToastMessage(
+        "Perubahan Berhasil Disimpan",
+        `Data profil ${profilData.nama} telah disimpan ke database.`
+      );
+    } catch (err) {
+      showToastMessage("Gagal Menyimpan Profil", err.message);
+    }
   }
 
-  // Menangani pemilihan file KTP baru dari perangkat pengguna
-  function handleKtpFileChange(event) {
+  // Mengunggah file KTP baru langsung ke backend Laravel
+  async function handleKtpFileChange(event) {
     const selectedFile = event.target.files?.[0];
-    if (selectedFile) {
-      setUploadedKtpName(selectedFile.name);
+    if (!selectedFile) return;
+    setUploadedKtpName(selectedFile.name);
+    try {
+      const fd = new FormData();
+      fd.append("id_card", selectedFile);
+      const res = await api.updateProfile(fd);
+      if (res.data) {
+        updateUserLocally(res.data);
+        setProfilData((prev) => ({
+          ...prev,
+          idCardUrl: res.data.id_card_url,
+          idCardStatus: res.data.id_card_status,
+        }));
+      }
       showToastMessage(
-        "Dokumen KTP Dipilih",
-        `File "${selectedFile.name}" siap diverifikasi oleh admin KostHub.`
+        "Dokumen KTP Berhasil Diunggah",
+        `File "${selectedFile.name}" telah dikirim dan menunggu verifikasi admin.`
       );
+    } catch (err) {
+      showToastMessage("Gagal Mengunggah KTP", err.message);
     }
   }
 
@@ -170,11 +233,11 @@ export default function HalamanProfilPenghuni({ onNavigate }) {
                       <div className="mt-3 flex flex-wrap items-center justify-center sm:justify-start gap-2">
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low text-on-surface font-label-sm text-label-sm">
                           <Icon className="text-sm text-primary">key</Icon>
-                          Kamar A01
+                          {activeRoom ? `Kamar ${activeRoom.room_number}` : "Belum Ada Unit"}
                         </span>
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm">
                           <Icon className="text-sm">apartment</Icon>
-                          Lantai 2 • Sayap Timur
+                          {activeRoom ? `${activeRoom.floor} • ${activeRoom.type}` : "NgeKost-In"}
                         </span>
                       </div>
                     </div>
@@ -230,7 +293,7 @@ export default function HalamanProfilPenghuni({ onNavigate }) {
                     </h3>
                   </div>
                   <span className="self-start sm:self-auto px-3 py-1 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm font-mono">
-                    No. Kontrak: KTR/202407/A01-09
+                    No. Kontrak: {activeLease?.contract_number || "Belum Aktif"}
                   </span>
                 </div>
 
@@ -302,12 +365,29 @@ export default function HalamanProfilPenghuni({ onNavigate }) {
                 <div className="mt-space-lg flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-space-sm">
                   <button
                     type="button"
-                    onClick={() =>
-                      showToastMessage(
-                        "Pengajuan Perpanjangan Terkirim",
-                        "Tim pengelola KostHub akan mengirimkan tagihan perpanjangan kontrak ke WhatsApp Anda."
-                      )
-                    }
+                    onClick={async () => {
+                      if (!activeRoom) {
+                        onNavigate?.("katalog");
+                        return;
+                      }
+                      try {
+                        await api.createTransaction({
+                          room_id: activeRoom.id,
+                          start_date: new Date().toISOString().slice(0, 10),
+                          period_months: 1,
+                          payment_method: "midtrans",
+                          is_renewal: true,
+                          description: `Perpanjangan Sewa ${activeRoom.room_number} (1 Bulan)`,
+                        });
+                        showToastMessage(
+                          "Tagihan Perpanjangan Dibuat",
+                          "Silakan lanjutkan pembayaran pada halaman Tagihan."
+                        );
+                        setTimeout(() => onNavigate?.("tagihan"), 900);
+                      } catch (err) {
+                        showToastMessage("Gagal Membuat Tagihan", err.message);
+                      }
+                    }}
                     className="px-space-lg py-3 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-label-lg text-label-lg flex items-center justify-center gap-2 transition-all shadow-md shadow-primary/20"
                   >
                     <Icon className="text-xl">update</Icon>

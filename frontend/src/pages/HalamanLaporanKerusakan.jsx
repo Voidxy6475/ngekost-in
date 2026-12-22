@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { api } from "../services/api";
 import Footer from "../components/Footer";
 import Icon from "../components/Icon";
 import Navbar from "../components/Navbar";
@@ -84,9 +85,10 @@ export default function HalamanLaporanKerusakan({ onNavigate }) {
     "AC tidak dingin dan mengeluarkan tetesan air di sudut kiri sejak semalam, hembusan angin terasa kurang bertenaga."
   );
   const [visitSchedule, setVisitSchedule] = useState("pagi");
-  const [evidencePhotos, setEvidencePhotos] = useState(INITIAL_EVIDENCE_PHOTOS);
-  const [completedTickets] = useState(INITIAL_COMPLETED_TICKETS);
+  const [evidencePhotos, setEvidencePhotos] = useState([]);
+  const [completedTickets, setCompletedTickets] = useState(INITIAL_COMPLETED_TICKETS);
   const [submittedTickets, setSubmittedTickets] = useState([]);
+  const [photoFiles, setPhotoFiles] = useState([]);
 
   // State status pengiriman tombol submit & toast notifikasi
   const [submitState, setSubmitState] = useState("idle"); // "idle" | "sending" | "sent"
@@ -95,8 +97,39 @@ export default function HalamanLaporanKerusakan({ onNavigate }) {
   const fileInputRef = useRef(null);
   const toastTimerRef = useRef(null);
 
-  // Bersihkan timer toast saat komponen dibongkar
+  async function fetchTickets() {
+    try {
+      const res = await api.getMaintenance();
+      const list = res.data || [];
+      setSubmittedTickets(
+        list
+          .filter((r) => r.status !== "Selesai")
+          .map((r) => ({
+            id: r.ticket_code,
+            icon: "build",
+            title: `${r.title} (${(r.urgency || "sedang").toUpperCase()})`,
+            detail: `${r.admin_status} • ${r.technician?.shortName || r.technician?.name || "Menunggu Teknisi"}`,
+          }))
+      );
+      setCompletedTickets(
+        list
+          .filter((r) => r.status === "Selesai")
+          .map((r) => ({
+            id: r.ticket_code,
+            icon: "task_alt",
+            title: r.title,
+            detail: `${r.time_display} • Teknisi: ${r.technician?.shortName || r.technician?.name || "-"}`,
+            rating: r.rating || 5,
+            ratingLabel: r.rating ? `Puas (${r.rating}.0)` : "Selesai",
+          }))
+      );
+    } catch {
+      // Ignore initial load error
+    }
+  }
+
   useEffect(() => {
+    fetchTickets();
     return () => {
       if (toastTimerRef.current) {
         clearTimeout(toastTimerRef.current);
@@ -118,21 +151,30 @@ export default function HalamanLaporanKerusakan({ onNavigate }) {
   // Menambahkan foto bukti kerusakan baru ke daftar pratinjau
   function handleFilesAdded(files) {
     if (!files || files.length === 0) return;
-    const newPhotos = Array.from(files).map((file, idx) => ({
+    const arr = Array.from(files);
+    const newPhotos = arr.map((file, idx) => ({
       id: `${Date.now()}-${idx}`,
       name: file.name,
+      file,
       src: URL.createObjectURL(file),
     }));
     setEvidencePhotos((prev) => [...prev, ...newPhotos]);
+    setPhotoFiles((prev) => [...prev, ...arr]);
   }
 
   // Menghapus foto bukti kerusakan dari pratinjau
   function handleRemovePhoto(photoId) {
-    setEvidencePhotos((prev) => prev.filter((item) => item.id !== photoId));
+    setEvidencePhotos((prev) => {
+      const target = prev.find((i) => i.id === photoId);
+      if (target?.file) {
+        setPhotoFiles((files) => files.filter((f) => f !== target.file));
+      }
+      return prev.filter((item) => item.id !== photoId);
+    });
   }
 
-  // Menangani pengiriman form laporan kerusakan baru
-  function handleSubmitTicket(event) {
+  // Menangani pengiriman form laporan kerusakan baru ke MongoDB
+  async function handleSubmitTicket(event) {
     event.preventDefault();
     if (description.trim().length < 20) {
       showToastMessage(
@@ -143,34 +185,31 @@ export default function HalamanLaporanKerusakan({ onNavigate }) {
     }
 
     setSubmitState("sending");
-
-    setTimeout(() => {
+    try {
       const selectedCat = FACILITY_CATEGORIES.find((c) => c.value === category);
-      const newTicketNumber = `TK-${850 + submittedTickets.length + 1}`;
-      setSubmittedTickets((prev) => [
-        {
-          id: newTicketNumber,
-          icon: selectedCat?.icon || "build",
-          title: `${selectedCat?.label || "Perbaikan"} (${urgency.toUpperCase()})`,
-          detail: `Menunggu Teknisi • Jadwal: ${
-            visitSchedule === "pagi"
-              ? "Pagi (09:00 - 12:00 WIB)"
-              : "Siang (13:00 - 17:00 WIB)"
-          }`,
-        },
-        ...prev,
-      ]);
+      const fd = new FormData();
+      fd.append("category", category);
+      fd.append("urgency", urgency);
+      fd.append("visit_schedule", visitSchedule);
+      fd.append("title", selectedCat?.label || "Laporan Kerusakan Fasilitas");
+      fd.append("location_label", location);
+      fd.append("description", description.trim());
+      photoFiles.forEach((f) => fd.append("photos[]", f));
 
+      const res = await api.createMaintenance(fd);
+      await fetchTickets();
+      setEvidencePhotos([]);
+      setPhotoFiles([]);
       setSubmitState("sent");
       showToastMessage(
         "Laporan Berhasil Dikirim",
-        `Tiket #${newTicketNumber} telah diteruskan ke supervisor teknisi KostHub.`
+        res.message || "Tiket telah diteruskan ke admin NgeKost-In."
       );
-
-      setTimeout(() => {
-        setSubmitState("idle");
-      }, 1500);
-    }, 900);
+      setTimeout(() => setSubmitState("idle"), 1200);
+    } catch (err) {
+      setSubmitState("idle");
+      showToastMessage("Gagal Mengirim Laporan", err.message);
+    }
   }
 
   return (

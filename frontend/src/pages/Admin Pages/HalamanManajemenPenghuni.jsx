@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../../services/api";
 import Icon from "../../components/Icon";
 import NavbarAdmin from "../../components/NavbarAdmin";
 
@@ -110,19 +111,48 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
   // ==========================================================================
   // STATE DATA PENGHUNI, PENCARIAN & MODAL DETAIL
   // ==========================================================================
-  const [tenants, setTenants] = useState(INITIAL_TENANTS);
+  const [tenants, setTenants] = useState([]);
   const [statusFilter, setStatusFilter] = useState("all"); // "all" | "active"
   const [ktpFilter, setKtpFilter] = useState("all"); // "all" | "Verified" | "Pending Review"
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTenant, setSelectedTenant] = useState(null);
   const [activePageNum, setActivePageNum] = useState(1);
 
-  // State toast notifikasi aksi admin
   const [toast, setToast] = useState("");
   const toastTimerRef = useRef(null);
 
-  // Bersihkan timer toast saat komponen dibongkar
+  async function fetchTenants() {
+    try {
+      const res = await api.getAdminUsers();
+      const mapped = (res.data || []).map((u) => ({
+        id: u.id,
+        name: u.name,
+        initials: u.initials || (u.name || "P").slice(0, 2).toUpperCase(),
+        avatar: u.avatar_url || null,
+        avatarBg: "bg-tertiary-fixed text-on-tertiary-fixed",
+        subtitle: u.occupation || u.email,
+        unit: u.unit || "Belum ada unit",
+        unitType: u.unit_type || "-",
+        phoneDisplay: u.phone_display || u.phone || "-",
+        waNumber: u.wa_number || "",
+        startDate: u.start_date || "-",
+        endDate: u.end_date || "-",
+        remainingDays: u.remaining_days || "-",
+        remainingIcon: "timelapse",
+        remainingHighlight: true,
+        status: u.status || "Aktif",
+        ktpStatus: u.ktp_status || "Pending Review",
+        idCardUrl: u.id_card_url || null,
+        email: u.email,
+      }));
+      setTenants(mapped);
+    } catch (err) {
+      showToast(err.message || "Gagal memuat data penghuni.");
+    }
+  }
+
   useEffect(() => {
+    fetchTenants();
     return () => {
       if (toastTimerRef.current) {
         clearTimeout(toastTimerRef.current);
@@ -160,17 +190,22 @@ export default function HalamanManajemenPenghuni({ onNavigate }) {
     });
   }, [tenants, statusFilter, ktpFilter, searchQuery]);
 
-  // Menandai KTP penghuni sebagai Verified dari modal detail
-  function handleVerifyKtp(tenantId) {
-    setTenants((prev) =>
-      prev.map((t) =>
-        t.id === tenantId ? { ...t, ktpStatus: "Verified" } : t
-      )
-    );
-    setSelectedTenant((prev) =>
-      prev && prev.id === tenantId ? { ...prev, ktpStatus: "Verified" } : prev
-    );
-    showToast("Legalitas KTP penghuni berhasil diverifikasi.");
+  // Menandai KTP penghuni sebagai Verified di MongoDB
+  async function handleVerifyKtp(tenantId) {
+    try {
+      await api.verifyUserKtp(tenantId, "Verified");
+      setTenants((prev) =>
+        prev.map((t) =>
+          t.id === tenantId ? { ...t, ktpStatus: "Verified" } : t
+        )
+      );
+      setSelectedTenant((prev) =>
+        prev && prev.id === tenantId ? { ...prev, ktpStatus: "Verified" } : prev
+      );
+      showToast("Legalitas KTP penghuni berhasil diverifikasi.");
+    } catch (err) {
+      showToast(err.message || "Gagal memverifikasi KTP.");
+    }
   }
 
   // Mengganti filter lanjutan KTP secara bergiliran (Semua -> Pending Review -> Verified)
