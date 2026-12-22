@@ -44,7 +44,7 @@ export const CATALOG_UNITS = [
     dimension: "Dimensi: 3.5 x 3.5 m",
     sizeSqm: 12.25,
     type: "Putri",
-    available: false,
+    available: true,
     price: 1600000,
     locationDesc:
       "Sayap Taman KostHub Sentral, Cilandak Barat, Jakarta Selatan.",
@@ -160,7 +160,7 @@ export const CATALOG_UNITS = [
     dimension: "Dimensi: 4 x 4 m",
     sizeSqm: 16,
     type: "Campur",
-    available: false,
+    available: true,
     price: 2250000,
     locationDesc:
       "Gedung Utama KostHub Sentral, Cilandak Barat, Jakarta Selatan.",

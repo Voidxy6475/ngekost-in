@@ -79,7 +79,9 @@ export default function HalamanDetailPemesanan({
   // ==========================================================================
   // STATE PERIODE SEWA & PEMBAYARAN
   // ==========================================================================
-  const [checkInDate, setCheckInDate] = useState("2025-04-01");
+  const [checkInDate, setCheckInDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
   const [selectedDuration, setSelectedDuration] = useState(1);
   const [selectedDiscountRate, setSelectedDiscountRate] = useState(0);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);

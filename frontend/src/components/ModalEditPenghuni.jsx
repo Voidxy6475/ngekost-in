@@ -10,33 +10,37 @@ const EMERGENCY_RELATIONS = [
   { value: "Kerabat / Wali", label: "Wali / Kerabat Terdekat" },
 ];
 
+// Membersihkan nilai placeholder lama agar input benar-benar kosong saat belum diisi
+function cleanField(value) {
+  if (!value) return "";
+  const trimmed = String(value).trim();
+  if (trimmed === "-" || trimmed.toLowerCase() === "belum diisi") return "";
+  return trimmed;
+}
+
 /**
  * Komponen ModalEditPenghuni
  * Jendela pop-up (modal) untuk memperbarui data pribadi, kontak aktif,
  * alamat asal KTP, dan informasi kontak darurat penghuni.
- *
- * Props:
- * - initialData: objek data profil penghuni saat ini
- * - onClose: callback untuk menutup jendela modal
- * - onSave: callback yang menerima objek data terbaru setelah disimpan
  */
 export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
-  // ==========================================================================
-  // STATE FORM EDIT DATA PENGHUNI
-  // ==========================================================================
+  const cleanedNik = cleanField(initialData.nikFull);
+  const isNikLocked = Boolean(cleanedNik && initialData.idCardStatus === "Verified");
+
+  const [nik, setNik] = useState(cleanedNik);
   const [whatsappLocal, setWhatsappLocal] = useState(
-    initialData.whatsappLocal || "812-3490-8812"
+    cleanField(initialData.whatsappLocal)
   );
-  const [email, setEmail] = useState(initialData.email || "");
-  const [alamatKtp, setAlamatKtp] = useState(initialData.alamatKtp || "");
+  const [email, setEmail] = useState(cleanField(initialData.email));
+  const [alamatKtp, setAlamatKtp] = useState(cleanField(initialData.alamatKtp));
   const [emergencyRelation, setEmergencyRelation] = useState(
-    initialData.emergencyRelation || "Ibu Kandung"
+    cleanField(initialData.emergencyRelation) || "Ibu Kandung"
   );
   const [emergencyName, setEmergencyName] = useState(
-    initialData.emergencyName || ""
+    cleanField(initialData.emergencyName)
   );
   const [emergencyPhone, setEmergencyPhone] = useState(
-    initialData.emergencyPhone || ""
+    cleanField(initialData.emergencyPhone)
   );
   const [isSaving, setIsSaving] = useState(false);
 
@@ -51,14 +55,12 @@ export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isSaving, onClose]);
 
-  // Menangani pengiriman form dan menyimpan pembaruan ke state halaman profil
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setIsSaving(true);
-
-    // Simulasi jeda penyimpanan singkat agar transisi tombol terasa responsif
-    setTimeout(() => {
-      onSave({
+    try {
+      await onSave({
+        nik: nik.trim(),
         whatsappLocal: whatsappLocal.trim(),
         email: email.trim(),
         alamatKtp: alamatKtp.trim(),
@@ -66,8 +68,9 @@ export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
         emergencyName: emergencyName.trim(),
         emergencyPhone: emergencyPhone.trim(),
       });
+    } finally {
       setIsSaving(false);
-    }, 450);
+    }
   }
 
   return (
@@ -77,17 +80,13 @@ export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
       aria-modal="true"
       aria-labelledby="modal-edit-penghuni-title"
       onClick={(e) => {
-        // Tutup modal hanya jika klik langsung pada backdrop luar
         if (e.target === e.currentTarget && !isSaving) {
           onClose();
         }
       }}
     >
-      {/* Jendela Dialog Modal */}
       <div className="w-full max-w-4xl bg-surface-container-lowest rounded-xl md:rounded-2xl shadow-2xl flex flex-col my-auto max-h-[92vh] overflow-hidden border border-outline-variant/30">
-        {/* ================================================================
-            HEADER MODAL
-            ================================================================ */}
+        {/* HEADER MODAL */}
         <div className="px-5 py-3.5 bg-surface-container-lowest border-b border-surface-container flex items-start justify-between gap-4 shrink-0">
           <div className="space-y-0.5">
             <h2
@@ -112,9 +111,7 @@ export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
           </button>
         </div>
 
-        {/* ================================================================
-            ISI FORM MODAL (SCROLLABLE)
-            ================================================================ */}
+        {/* ISI FORM MODAL */}
         <form
           id="form-edit-penghuni"
           onSubmit={handleSubmit}
@@ -134,19 +131,21 @@ export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
               </span>
             </div>
 
-            {/* Baris NIK (Terkunci / Read-only demi keamanan verifikasi) */}
+            {/* Baris NIK */}
             <div className="space-y-1">
               <label
                 className="text-xs font-semibold text-on-surface flex items-center gap-1"
                 htmlFor="input-nik"
               >
                 Nomor Induk Kependudukan (NIK)
-                <span
-                  className="material-symbols-outlined text-sm text-on-surface-variant"
-                  title="Data kependudukan terenkripsi"
-                >
-                  lock
-                </span>
+                {isNikLocked && (
+                  <span
+                    className="material-symbols-outlined text-sm text-on-surface-variant"
+                    title="NIK sudah terverifikasi dan terkunci"
+                  >
+                    lock
+                  </span>
+                )}
               </label>
               <div className="relative flex items-center">
                 <Icon className="absolute left-3 text-on-surface-variant text-lg">
@@ -155,16 +154,26 @@ export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
                 <input
                   id="input-nik"
                   type="text"
-                  readOnly
-                  value={initialData.nikFull}
-                  className="w-full h-9 pl-9 pr-9 rounded-lg bg-surface-container-low text-on-surface font-mono text-xs md:text-sm font-semibold cursor-not-allowed select-all focus:outline-none border border-surface-container"
+                  inputMode="numeric"
+                  maxLength={16}
+                  readOnly={isNikLocked}
+                  value={nik}
+                  onChange={(e) => setNik(e.target.value.replace(/\D+/g, ""))}
+                  placeholder="Masukkan 16 digit NIK sesuai KTP"
+                  className={`w-full h-9 pl-9 pr-9 rounded-lg font-mono text-xs md:text-sm focus:outline-none border ${
+                    isNikLocked
+                      ? "bg-surface-container-low text-on-surface font-semibold cursor-not-allowed select-all border-surface-container"
+                      : "bg-surface-container-lowest text-on-surface border-outline-variant/40 focus:border-primary"
+                  }`}
                 />
-                <span
-                  className="absolute right-3 material-symbols-outlined text-on-surface-variant text-base"
-                  title="Bidang terkunci"
-                >
-                  lock_clock
-                </span>
+                {isNikLocked && (
+                  <span
+                    className="absolute right-3 material-symbols-outlined text-on-surface-variant text-base"
+                    title="Bidang terkunci"
+                  >
+                    lock_clock
+                  </span>
+                )}
               </div>
             </div>
 
@@ -188,6 +197,7 @@ export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
                     required
                     value={whatsappLocal}
                     onChange={(e) => setWhatsappLocal(e.target.value)}
+                    placeholder="Contoh: 812-3456-7890"
                     className="flex-1 h-9 px-2.5 bg-surface-container-lowest text-on-surface text-xs md:text-sm focus:outline-none"
                   />
                 </div>
@@ -210,6 +220,7 @@ export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Contoh: nama@email.com"
                     className="w-full h-9 pl-9 pr-3 rounded-lg border border-outline-variant/40 bg-surface-container-lowest text-on-surface text-xs md:text-sm focus:outline-none focus:border-primary"
                   />
                 </div>
@@ -235,6 +246,7 @@ export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
                   required
                   value={alamatKtp}
                   onChange={(e) => setAlamatKtp(e.target.value)}
+                  placeholder="Masukkan alamat lengkap sesuai KTP"
                   className="w-full h-9 pl-9 pr-3 rounded-lg border border-outline-variant/40 bg-surface-container-lowest text-on-surface text-xs md:text-sm focus:outline-none focus:border-primary"
                 />
               </div>
@@ -303,6 +315,7 @@ export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
                     required
                     value={emergencyName}
                     onChange={(e) => setEmergencyName(e.target.value)}
+                    placeholder="Contoh: Ibu Ratna"
                     className="w-full h-9 pl-9 pr-3 rounded-lg border border-outline-variant/40 bg-surface-container-lowest text-on-surface text-xs md:text-sm focus:outline-none focus:border-primary"
                   />
                 </div>
@@ -327,6 +340,7 @@ export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
                     required
                     value={emergencyPhone}
                     onChange={(e) => setEmergencyPhone(e.target.value)}
+                    placeholder="Contoh: +62 813-xxxx-xxxx"
                     className="w-full h-9 pl-9 pr-3 rounded-lg border border-outline-variant/40 bg-surface-container-lowest text-on-surface text-xs md:text-sm focus:outline-none focus:border-primary"
                   />
                 </div>
@@ -335,9 +349,7 @@ export default function ModalEditPenghuni({ initialData, onClose, onSave }) {
           </div>
         </form>
 
-        {/* ================================================================
-            FOOTER MODAL: Informasi Enkripsi & Tombol Batal / Simpan
-            ================================================================ */}
+        {/* FOOTER MODAL */}
         <div className="px-5 py-3 bg-surface-container-low border-t border-surface-container flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-1.5 text-on-surface-variant text-xs">
             <Icon className="text-secondary text-lg">encrypted</Icon>

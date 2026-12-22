@@ -40,6 +40,8 @@ class Transaction extends Model
         'midtrans_payload',
         'admin_note',
         'status',
+        'is_renewal',
+        'lease_applied',
         'paid_at',
     ];
 
@@ -51,6 +53,8 @@ class Transaction extends Model
             'discount_rate' => 'float',
             'discount_amount' => 'integer',
             'amount' => 'integer',
+            'is_renewal' => 'boolean',
+            'lease_applied' => 'boolean',
             'start_date' => 'datetime',
             'end_date' => 'datetime',
             'paid_at' => 'datetime',

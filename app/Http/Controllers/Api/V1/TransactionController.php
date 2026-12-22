@@ -184,6 +184,9 @@ class TransactionController extends Controller
         $amount = max(1, $grossAmount - $discountAmount);
 
         $startDate = Carbon::parse((string) $request->input('start_date'));
+        if ($isRenewal && $user->lease_end_date && $user->lease_end_date->isFuture()) {
+            $startDate = $user->lease_end_date->copy();
+        }
         $endDate = (clone $startDate)->addMonths($months);
         $paymentMethod = (string) $request->input('payment_method', 'midtrans');
         $invoiceNumber = 'INV-'.now()->format('Ym').'-'.strtoupper(substr(bin2hex(random_bytes(2)), 0, 4));
@@ -208,6 +211,8 @@ class TransactionController extends Controller
             'payment_method' => $paymentMethod,
             'payment_channel' => $paymentMethod === 'manual' ? 'Transfer Manual' : 'Midtrans Snap',
             'status' => 'Belum Bayar',
+            'is_renewal' => $isRenewal,
+            'lease_applied' => false,
         ]);
 
         // Optionally generate Midtrans Snap token right away
@@ -397,14 +402,42 @@ class TransactionController extends Controller
                 }
             }
 
-            if ($tenant && $room) {
+            if ($tenant && $room && ! $transaction->lease_applied) {
+                $months = max(1, (int) ($transaction->period_months ?: 1));
+                $isSameRoom = ($tenant->room_code && strtoupper((string) $tenant->room_code) === strtoupper((string) $room->room_number))
+                    || ($tenant->room_id && (string) $tenant->room_id === (string) $room->_id);
+                $hasActiveFutureLease = $isSameRoom && $tenant->lease_end_date && $tenant->lease_end_date->isFuture();
+
                 $tenant->room_id = (string) $room->_id;
                 $tenant->room_code = $room->room_number;
-                $tenant->contract_number = 'KTR/'.($transaction->invoice_number ?: now()->format('Ym'));
-                $tenant->lease_start_date = $transaction->start_date ?? now();
-                $tenant->lease_end_date = $transaction->end_date ?? now()->addMonths((int) ($transaction->period_months ?: 1));
+
+                if ($hasActiveFutureLease || ($transaction->is_renewal && $isSameRoom)) {
+                    if ($tenant->lease_end_date && $tenant->lease_end_date->isFuture()) {
+                        // Perpanjangan saat sewa masih aktif: pertahankan tanggal mulai & tambahkan durasi ke tanggal akhir
+                        if (! $tenant->lease_start_date) {
+                            $tenant->lease_start_date = $transaction->start_date ?? now();
+                        }
+                        $tenant->lease_end_date = $tenant->lease_end_date->copy()->addMonths($months);
+                    } else {
+                        // Sewa sebelumnya sudah kedaluwarsa: mulai ulang dari hari ini
+                        $tenant->lease_start_date = now();
+                        $tenant->lease_end_date = now()->addMonths($months);
+                    }
+                    if (! $tenant->contract_number) {
+                        $tenant->contract_number = 'KTR/'.($transaction->invoice_number ?: now()->format('Ym'));
+                    }
+                } else {
+                    // Pemesanan kamar baru
+                    $tenant->contract_number = 'KTR/'.($transaction->invoice_number ?: now()->format('Ym'));
+                    $tenant->lease_start_date = $transaction->start_date ?? now();
+                    $tenant->lease_end_date = $transaction->end_date ?? now()->addMonths($months);
+                }
+
                 $tenant->status = 'Aktif';
                 $tenant->save();
+
+                $transaction->lease_applied = true;
+                $transaction->save();
             }
         } elseif ($status === 'Ditolak' && $room) {
             // Release lock if this order was holding the room

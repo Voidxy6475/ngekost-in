@@ -22,7 +22,7 @@ export default function HalamanKatalogProduk({ onNavigate, onOrderUnit }) {
 
   // State kriteria pengurutan & daftar kamar dari MongoDB
   const [sortBy, setSortBy] = useState("recommended");
-  const [units, setUnits] = useState(CATALOG_UNITS);
+  const [units, setUnits] = useState([]);
   const [loadingUnits, setLoadingUnits] = useState(true);
 
   useEffect(() => {
@@ -234,17 +234,26 @@ export default function HalamanKatalogProduk({ onNavigate, onOrderUnit }) {
             </div>
 
             {/* Grid Kartu Unit Kamar */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-              {sortedUnits.map((unit) => (
-                <CardKatalogProduk
-                  key={unit.id}
-                  unit={unit}
-                  onOrder={onOrderUnit}
-                  onWaitingList={handleWaitingList}
-                  onSurvey={handleOpenSurvey}
-                />
-              ))}
-            </div>
+            {loadingUnits ? (
+              <div className="flex items-center justify-center py-20 text-primary">
+                <Icon className="text-4xl animate-spin mr-2">progress_activity</Icon>
+                <span className="font-label-lg text-label-lg">
+                  Memuat daftar kamar...
+                </span>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                {sortedUnits.map((unit) => (
+                  <CardKatalogProduk
+                    key={unit.id}
+                    unit={unit}
+                    onOrder={onOrderUnit}
+                    onWaitingList={handleWaitingList}
+                    onSurvey={handleOpenSurvey}
+                  />
+                ))}
+              </div>
+            )}
           </section>
         </div>
       </main>
