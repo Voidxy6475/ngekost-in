@@ -185,5 +185,10 @@ export default function App() {
     return <HalamanLaporanKerusakan onNavigate={handleNavigate} />;
   }
 
-  return <HalamanBeranda onNavigate={handleNavigate} />;
+  return (
+    <HalamanBeranda
+      onNavigate={handleNavigate}
+      onOrderUnit={handleOrderUnit}
+    />
+  );
 }

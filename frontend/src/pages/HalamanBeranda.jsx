@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useAuth } from "../context/AuthContext";
+import { api } from "../services/api";
 import Footer from "../components/Footer";
 import Icon from "../components/Icon";
 import Navbar from "../components/Navbar";
@@ -148,6 +150,7 @@ const testimonials = [
  * gambar kamar unggulan, serta widget form pencarian cepat berdasarkan filter.
  */
 function Hero({ onSearch, onNavigate }) {
+  const { isAuthenticated, isAdmin } = useAuth();
   // State lokal untuk filter pencarian kamar sebelum dikirim ke daftar kamar
   const [location, setLocation] = useState("all");
   const [type, setType] = useState("all");
@@ -199,15 +202,19 @@ function Hero({ onSearch, onNavigate }) {
                 Cari Kamar Sekarang
               </a>
               <a
-                href="#login"
+                href={isAuthenticated ? "#portal-penghuni" : "#login"}
                 onClick={(e) => {
                   e.preventDefault();
-                  onNavigate?.("login");
+                  if (isAuthenticated) {
+                    onNavigate?.(isAdmin ? "admin-dashboard" : "profil");
+                  } else {
+                    onNavigate?.("login");
+                  }
                 }}
                 className="flex items-center gap-2 rounded-xl bg-white px-7 py-4 font-semibold text-slate-800 shadow-sm transition hover:bg-slate-100"
               >
                 <Icon className="text-[#006577]">key</Icon>
-                Masuk Portal Penghuni
+                {isAuthenticated ? "Buka Portal Penghuni" : "Masuk Portal Penghuni"}
               </a>
             </div>
 
@@ -428,7 +435,18 @@ function Features() {
  * Komponen RoomCard
  * Menampilkan ringkasan satu unit kamar kost beserta fasilitas, harga, dan tombol aksi.
  */
-function RoomCard({ room, onNavigate }) {
+function RoomCard({ room, onNavigate, onOrderUnit }) {
+  const { isAuthenticated } = useAuth();
+
+  function handleAction(e) {
+    e.preventDefault();
+    if (onOrderUnit) {
+      onOrderUnit(room);
+      return;
+    }
+    onNavigate?.(isAuthenticated ? "detail" : "login");
+  }
+
   return (
     <article className="group flex flex-col overflow-hidden rounded-3xl bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
       {/* Gambar Kamar & Badge Ketersediaan / Tipe */}
@@ -487,16 +505,13 @@ function RoomCard({ room, onNavigate }) {
               <span className="text-xs font-normal text-slate-500">/bln</span>
             </span>
           </div>
-          <a
-            href="#login"
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigate?.("login");
-            }}
+          <button
+            type="button"
+            onClick={handleAction}
             className="rounded-xl bg-[#00685f] px-4 py-3 text-xs font-bold text-white transition hover:bg-[#008378]"
           >
-            Lihat Detail
-          </a>
+            {isAuthenticated ? "Pesan Sekarang" : "Lihat Detail"}
+          </button>
         </div>
       </div>
     </article>
@@ -507,8 +522,8 @@ function RoomCard({ room, onNavigate }) {
  * Seksi Rooms
  * Menyaring daftar kamar berdasarkan filter lokasi, tipe penghuni, dan budget.
  */
-function Rooms({ filters, onNavigate }) {
-  const filteredRooms = rooms.filter((room) => {
+function Rooms({ filters, roomList, onNavigate, onOrderUnit }) {
+  const filteredRooms = roomList.filter((room) => {
     const matchLocation =
       filters.location === "all" || room.location === filters.location;
     const matchType = filters.type === "all" || room.type === filters.type;
@@ -555,7 +570,12 @@ function Rooms({ filters, onNavigate }) {
         {filteredRooms.length > 0 ? (
           <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
             {filteredRooms.map((room) => (
-              <RoomCard key={room.id} room={room} onNavigate={onNavigate} />
+              <RoomCard
+                key={room.id}
+                room={room}
+                onNavigate={onNavigate}
+                onOrderUnit={onOrderUnit}
+              />
             ))}
           </div>
         ) : (
@@ -751,13 +771,58 @@ function Testimonials() {
  * HalamanBeranda
  * Merangkai Navbar, seluruh seksi konten beranda, dan Footer dalam satu halaman.
  */
-export default function HalamanBeranda({ onNavigate }) {
+export default function HalamanBeranda({ onNavigate, onOrderUnit }) {
   // State filter pencarian kamar (lokasi, tipe penghuni, rentang budget)
   const [filters, setFilters] = useState({
     location: "all",
     type: "all",
     budget: "all",
   });
+  const [roomList, setRoomList] = useState(rooms);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getRooms({ status: "available" })
+      .then((res) => {
+        if (!active || !Array.isArray(res.data) || res.data.length === 0) return;
+        const featured = res.data.filter((r) => r.is_catalog_featured);
+        const source = (featured.length >= 3 ? featured : res.data).slice(0, 6);
+        setRoomList(
+          source.map((r, idx) => ({
+            ...r,
+            id: r.id,
+            room_number: r.room_number,
+            code: r.code || `Kamar ${r.room_number}`,
+            title: r.title || `Unit ${r.room_number} - ${r.type}`,
+            name: r.title || `Unit ${r.room_number} - ${r.type}`,
+            property: "NgeKost-In Cilandak Residence",
+            category: r.category || `Tipe ${r.type || "Standard"}`,
+            rating: idx % 2 === 0 ? "4.9" : "5.0",
+            size: r.size || (r.dimension ? r.dimension.replace("Dimensi: ", "") : "3.5x4m"),
+            dimension: r.dimension || "Dimensi: 3.5 x 4 m",
+            floor: r.floor || "Lantai 1",
+            floorDetail: r.floor_detail || `Kamar ${r.room_number} • ${r.floor || "Lantai 1"}`,
+            description: r.category || "Unit Siap Huni",
+            type: (r.gender_type || "campur").toLowerCase(),
+            location: "jaksel",
+            locationDesc:
+              r.location_desc ||
+              "Gedung Utama NgeKost-In Sentral, Cilandak Barat, Jakarta Selatan.",
+            price: Number(r.price ?? r.pricing?.monthly ?? 0),
+            available: 1,
+            image: r.image || (Array.isArray(r.images) ? r.images[0] : "") || rooms[0].image,
+            facilities: Array.isArray(r.facilities) ? r.facilities.slice(0, 3) : [],
+            tags: Array.isArray(r.tags) ? r.tags : Array.isArray(r.facilities) ? r.facilities : [],
+            detailFacilities: Array.isArray(r.detail_facilities) ? r.detail_facilities : [],
+          }))
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="min-h-screen bg-[#f8f9ff] font-jakarta text-[#0d1c2e]">
@@ -768,7 +833,12 @@ export default function HalamanBeranda({ onNavigate }) {
       <main>
         <Hero onSearch={setFilters} onNavigate={onNavigate} />
         <Features />
-        <Rooms filters={filters} onNavigate={onNavigate} />
+        <Rooms
+          filters={filters}
+          roomList={roomList}
+          onNavigate={onNavigate}
+          onOrderUnit={onOrderUnit}
+        />
         <Amenities />
         <Testimonials />
       </main>
