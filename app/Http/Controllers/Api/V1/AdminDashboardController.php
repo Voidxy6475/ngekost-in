@@ -152,6 +152,7 @@ class AdminDashboardController extends Controller
             default => now()->subMonths(5)->startOfMonth(), // 6m
         };
 
+        $transactions = $allTransactions;
         $allReports = MaintenanceReport::where('cost', '>', 0)->orderBy('createdAt', 'desc')->get();
         $reports = $allReports;
 
