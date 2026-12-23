@@ -56,6 +56,11 @@ class MidtransService
 
         $itemName = substr((string) ($transaction->description ?: 'Sewa Kamar '.$transaction->room_code), 0, 50);
 
+        $rawEmail = strtolower(trim((string) ($user->email ?? '')));
+        $isValidEmail = filter_var($rawEmail, FILTER_VALIDATE_EMAIL)
+            && preg_match('/^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$/', $rawEmail);
+        $customerEmail = $isValidEmail ? $rawEmail : 'tenant@ngekostin.id';
+
         $payload = [
             'transaction_details' => [
                 'order_id' => $orderId,
@@ -71,7 +76,7 @@ class MidtransService
             ],
             'customer_details' => [
                 'first_name' => (string) ($user->name ?: 'Penghuni NgeKost-In'),
-                'email' => (string) ($user->email ?: 'tenant@ngekostin.id'),
+                'email' => $customerEmail,
                 'phone' => (string) ($user->phone ?: ''),
             ],
             'callbacks' => [
