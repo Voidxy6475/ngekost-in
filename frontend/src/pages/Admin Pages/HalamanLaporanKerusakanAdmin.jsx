@@ -971,18 +971,19 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
             </div>
 
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-left border-collapse min-w-[820px]">
+              <table className="w-full text-left border-collapse min-w-[960px]">
                 <thead>
                   <tr className="bg-surface-container-low/60 text-on-surface-variant font-label-sm text-label-sm uppercase tracking-wider">
-                    <th className="py-3.5 px-4 w-[18%]">
+                    <th className="py-3.5 px-4 w-[14%]">
                       No. Tiket &amp; Waktu
                     </th>
-                    <th className="py-3.5 px-4 w-[22%]">
+                    <th className="py-3.5 px-4 w-[19%]">
                       Penghuni &amp; Kamar
                     </th>
-                    <th className="py-3.5 px-4 w-[28%]">Deskripsi Masalah</th>
-                    <th className="py-3.5 px-4 w-[16%]">Status Pengerjaan</th>
-                    <th className="py-3.5 px-4 w-[16%]">Teknisi Ditugaskan</th>
+                    <th className="py-3.5 px-4 w-[24%]">Deskripsi Masalah</th>
+                    <th className="py-3.5 px-4 w-[14%]">Status Pengerjaan</th>
+                    <th className="py-3.5 px-4 w-[14%]">Teknisi Ditugaskan</th>
+                    <th className="py-3.5 px-4 w-[15%]">Biaya Teknisi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-container-low/60 text-on-surface font-body-md text-body-md">
@@ -1077,29 +1078,42 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
                           )}
                         </td>
 
-                        {/* Kolom 5: Teknisi Ditugaskan & Input Biaya Perbaikan */}
+                        {/* Kolom 5: Teknisi Ditugaskan */}
                         <td className="py-3.5 px-4 align-top">
                           {ticket.technician ? (
-                            <div className="flex flex-col gap-2">
-                              <div className="flex items-center gap-2">
-                                <div
-                                  className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${ticket.technician.avatarClass}`}
-                                >
-                                  {ticket.technician.initials}
-                                </div>
-                                <div className="flex flex-col min-w-0">
-                                  <span className="font-label-md text-label-md text-on-surface truncate">
-                                    {ticket.technician.name}
-                                  </span>
-                                  <span className="font-body-sm text-body-sm text-on-surface-variant truncate">
-                                    {ticket.technician.specialty}
-                                  </span>
-                                </div>
+                            <div className="flex items-center gap-2">
+                              <div
+                                className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${ticket.technician.avatarClass}`}
+                              >
+                                {ticket.technician.initials}
                               </div>
+                              <div className="flex flex-col min-w-0">
+                                <span className="font-label-md text-label-md text-on-surface truncate">
+                                  {ticket.technician.name}
+                                </span>
+                                <span className="font-body-sm text-body-sm text-on-surface-variant truncate">
+                                  {ticket.technician.specialty}
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setAssigningTicket(ticket)}
+                              className="px-3 py-1.5 rounded-lg bg-primary text-on-primary hover:bg-primary-container font-label-sm text-label-sm shadow-sm flex items-center gap-1 transition-all cursor-pointer"
+                            >
+                              <Icon className="text-[16px]">person_add</Icon>
+                              <span>Tugaskan</span>
+                            </button>
+                          )}
+                        </td>
 
-                              {/* Form Input Biaya Teknisi (muncul setelah teknisi ditugaskan) */}
+                        {/* Kolom 6: Biaya Teknisi (muncul setelah teknisi ditugaskan) */}
+                        <td className="py-3.5 px-4 align-top">
+                          {ticket.technician ? (
+                            <div className="flex flex-col gap-1.5">
                               <div className="flex items-center gap-1.5">
-                                <div className="relative flex items-center flex-1 min-w-[120px]">
+                                <div className="relative flex items-center flex-1 min-w-[110px]">
                                   <span className="absolute left-2 text-[11px] font-semibold text-on-surface-variant">
                                     Rp
                                   </span>
@@ -1108,7 +1122,7 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
                                     min="0"
                                     step="1000"
                                     aria-label={`Biaya perbaikan ${ticket.id}`}
-                                    placeholder="Biaya"
+                                    placeholder="0"
                                     value={
                                       costDrafts[ticket.id] !== undefined
                                         ? costDrafts[ticket.id]
@@ -1134,16 +1148,16 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
                                   {savingCostId === ticket.id ? "..." : "Simpan"}
                                 </button>
                               </div>
+                              {ticket.cost > 0 && (
+                                <span className="text-[11px] font-semibold text-rose-700">
+                                  Tersimpan: Rp {Number(ticket.cost).toLocaleString("id-ID")}
+                                </span>
+                              )}
                             </div>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => setAssigningTicket(ticket)}
-                              className="px-3 py-1.5 rounded-lg bg-primary text-on-primary hover:bg-primary-container font-label-sm text-label-sm shadow-sm flex items-center gap-1 transition-all cursor-pointer"
-                            >
-                              <Icon className="text-[16px]">person_add</Icon>
-                              <span>Tugaskan</span>
-                            </button>
+                            <span className="text-xs text-on-surface-variant italic">
+                              Tugaskan teknisi dulu
+                            </span>
                           )}
                         </td>
                       </tr>
@@ -1151,7 +1165,7 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
                   ) : (
                     <tr>
                       <td
-                        colSpan={5}
+                        colSpan={6}
                         className="py-10 text-center font-body-md text-body-md text-on-surface-variant"
                       >
                         Tidak ada laporan kerusakan yang cocok dengan kata kunci
