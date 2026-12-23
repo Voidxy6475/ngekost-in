@@ -317,13 +317,12 @@ function ModalKuitansi({ trx, onClose, onSendWa }) {
             </div>
 
             <div
-              className={`p-2 rounded text-center font-label-sm text-label-sm font-semibold mt-2 ${
-                trx.status === "Lunas"
+              className={`p-2 rounded text-center font-label-sm text-label-sm font-semibold mt-2 ${trx.status === "Lunas"
                   ? "bg-secondary-container/50 text-on-secondary-container"
                   : trx.status === "Menunggu Verifikasi"
                     ? "bg-amber-100 text-amber-800"
                     : "bg-error-container text-error"
-              }`}
+                }`}
             >
               {trx.status === "Lunas"
                 ? "LUNAS - Pembayaran Terverifikasi Sistem"
@@ -412,8 +411,8 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
       const sourceList = Array.isArray(res.data?.mutations)
         ? res.data.mutations
         : Array.isArray(res.data?.transactions)
-        ? res.data.transactions
-        : [];
+          ? res.data.transactions
+          : [];
       setTransactionsList(
         sourceList.map((t) => ({
           id: t.id,
@@ -437,8 +436,8 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
             t.entry_type === "expense"
               ? "expense"
               : t.status === "Menunggu Verifikasi" && t.payment_method === "manual"
-              ? "manual"
-              : "auto",
+                ? "manual"
+                : "auto",
           status: t.status,
           proofUrl: t.payment_proof_url,
         }))
@@ -532,12 +531,12 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
       chartTicksState.length > 0
         ? chartTicksState
         : [
-            { label: "Rp 1jt", value: 1000000 },
-            { label: "Rp 750rb", value: 750000 },
-            { label: "Rp 500rb", value: 500000 },
-            { label: "Rp 250rb", value: 250000 },
-            { label: "Rp 0", value: 0 },
-          ];
+          { label: "Rp 1jt", value: 1000000 },
+          { label: "Rp 750rb", value: 750000 },
+          { label: "Rp 500rb", value: 500000 },
+          { label: "Rp 250rb", value: 250000 },
+          { label: "Rp 0", value: 0 },
+        ];
 
     const activeSeries = chartSeriesState?.[activeChartType] || {
       data: chartDataState,
@@ -575,11 +574,10 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
             {seriesTicks.map((tick, idx) => (
               <div
                 key={tick.value}
-                className={`w-full border-t ${
-                  idx === seriesTicks.length - 1
+                className={`w-full border-t ${idx === seriesTicks.length - 1
                     ? "border-surface-container-highest"
                     : "border-dashed border-surface-container-high"
-                }`}
+                  }`}
               />
             ))}
           </div>
@@ -606,32 +604,30 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                 >
                   {/* Nilai di atas batang */}
                   <span
-                    className={`mb-1.5 text-[10px] sm:text-[11px] whitespace-nowrap font-semibold transition-transform group-hover:-translate-y-0.5 ${
-                      bar.isActive
+                    className={`mb-1.5 text-[10px] sm:text-[11px] whitespace-nowrap font-semibold transition-transform group-hover:-translate-y-0.5 ${bar.isActive
                         ? isExpenseStyle
                           ? "bg-rose-600 text-white px-2 py-0.5 rounded-md shadow-sm"
                           : "bg-[#00685f] text-white px-2 py-0.5 rounded-md shadow-sm"
                         : isExpenseStyle
-                        ? "text-rose-700"
-                        : "text-on-surface-variant"
-                    }`}
+                          ? "text-rose-700"
+                          : "text-on-surface-variant"
+                      }`}
                   >
                     {displayValue}
                   </span>
 
                   {/* Batang grafik */}
                   <div
-                    className={`w-full max-w-[48px] rounded-t-lg transition-all duration-500 ${
-                      hasValue
+                    className={`w-full max-w-[48px] rounded-t-lg transition-all duration-500 ${hasValue
                         ? isExpenseStyle
                           ? bar.isActive
                             ? "bg-gradient-to-t from-rose-700 to-rose-400 shadow-md shadow-rose-500/25"
                             : "bg-gradient-to-t from-rose-600/80 to-rose-400/85 group-hover:from-rose-700 group-hover:to-rose-400"
                           : bar.isActive
-                          ? "bg-gradient-to-t from-[#00685f] to-[#009c8d] shadow-md shadow-[#00685f]/25"
-                          : "bg-gradient-to-t from-[#00685f]/75 to-[#008378]/85 group-hover:from-[#00685f] group-hover:to-[#009c8d]"
+                            ? "bg-gradient-to-t from-[#00685f] to-[#009c8d] shadow-md shadow-[#00685f]/25"
+                            : "bg-gradient-to-t from-[#00685f]/75 to-[#008378]/85 group-hover:from-[#00685f] group-hover:to-[#009c8d]"
                         : "bg-surface-container-high/70 h-[3px]"
-                    }`}
+                      }`}
                     style={
                       hasValue
                         ? { height: `${Math.max(4, heightPct)}%` }
@@ -641,11 +637,10 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
 
                   {/* Label sumbu X */}
                   <span
-                    className={`absolute -bottom-6 text-[10px] sm:text-xs whitespace-nowrap ${
-                      bar.isActive
+                    className={`absolute -bottom-6 text-[10px] sm:text-xs whitespace-nowrap ${bar.isActive
                         ? "text-primary font-bold"
                         : "text-on-surface-variant"
-                    }`}
+                      }`}
                   >
                     {bar.month}
                   </span>
@@ -694,11 +689,10 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                     key={opt}
                     type="button"
                     onClick={() => setActivePeriod(opt)}
-                    className={`px-3.5 py-2 rounded-lg font-label-md text-label-md transition-all ${
-                      activePeriod === opt
+                    className={`px-3.5 py-2 rounded-lg font-label-md text-label-md transition-all ${activePeriod === opt
                         ? "bg-primary text-on-primary shadow-sm"
                         : "text-on-surface-variant hover:text-on-surface"
-                    }`}
+                      }`}
                   >
                     {opt}
                   </button>
@@ -804,22 +798,20 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                     Total Laba / Rugi
                   </span>
                   <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                      Number(recapSummary?.net_balance ?? 0) >= 0
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center ${Number(recapSummary?.net_balance ?? 0) >= 0
                         ? "bg-emerald-100 text-emerald-700"
                         : "bg-rose-100 text-rose-700"
-                    }`}
+                      }`}
                   >
                     <Icon className="text-[18px]">account_balance</Icon>
                   </div>
                 </div>
                 <div className="mt-3 flex items-baseline gap-2">
                   <span
-                    className={`font-headline-md text-headline-md font-bold ${
-                      Number(recapSummary?.net_balance ?? 0) >= 0
+                    className={`font-headline-md text-headline-md font-bold ${Number(recapSummary?.net_balance ?? 0) >= 0
                         ? "text-emerald-700"
                         : "text-rose-700"
-                    }`}
+                      }`}
                   >
                     {Number(recapSummary?.net_balance ?? 0) < 0 ? "-" : ""}Rp{" "}
                     {Math.abs(Number(recapSummary?.net_balance ?? 0)).toLocaleString("id-ID")}
@@ -884,15 +876,15 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                   {activeChartType === "income"
                     ? "Grafik Pendapatan Sewa"
                     : activeChartType === "expense"
-                    ? "Grafik Pengeluaran (Biaya Perbaikan)"
-                    : "Grafik Laba / Rugi Bersih"}
+                      ? "Grafik Pengeluaran (Biaya Perbaikan)"
+                      : "Grafik Laba / Rugi Bersih"}
                 </h2>
                 <p className="font-body-sm text-body-sm text-on-surface-variant">
                   {activeChartType === "income"
                     ? "Pendapatan bruto kost per periode dari sewa kamar."
                     : activeChartType === "expense"
-                    ? "Total biaya perbaikan & teknisi yang dicatat pada setiap periode."
-                    : "Selisih antara pendapatan sewa dan biaya perbaikan (laba/rugi)."}
+                      ? "Total biaya perbaikan & teknisi yang dicatat pada setiap periode."
+                      : "Selisih antara pendapatan sewa dan biaya perbaikan (laba/rugi)."}
                 </p>
               </div>
 
@@ -908,13 +900,12 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                       key={type.key}
                       type="button"
                       onClick={() => setActiveChartType(type.key)}
-                      className={`px-3 py-1.5 rounded-lg font-label-sm text-label-sm transition-all ${
-                        activeChartType === type.key
+                      className={`px-3 py-1.5 rounded-lg font-label-sm text-label-sm transition-all ${activeChartType === type.key
                           ? type.key === "expense"
                             ? "bg-rose-600 text-white font-semibold shadow-sm"
                             : "bg-primary text-on-primary font-semibold shadow-sm"
                           : "text-on-surface-variant hover:text-on-surface"
-                      }`}
+                        }`}
                     >
                       {type.label}
                     </button>
@@ -928,11 +919,10 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                       key={r}
                       type="button"
                       onClick={() => setActiveChartRange(r)}
-                      className={`px-3 py-1.5 rounded-lg font-label-sm text-label-sm transition-all ${
-                        activeChartRange === r
+                      className={`px-3 py-1.5 rounded-lg font-label-sm text-label-sm transition-all ${activeChartRange === r
                           ? "bg-primary text-on-primary font-semibold shadow-sm"
                           : "text-on-surface-variant hover:text-on-surface"
-                      }`}
+                        }`}
                     >
                       {r}
                     </button>
@@ -984,13 +974,12 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                         setStatusFilter(opt.key);
                         setActivePage(1);
                       }}
-                      className={`px-3 py-1.5 rounded-lg font-label-sm text-label-sm transition-all ${
-                        statusFilter === opt.key
+                      className={`px-3 py-1.5 rounded-lg font-label-sm text-label-sm transition-all ${statusFilter === opt.key
                           ? opt.key === "overdue" || opt.key === "expense"
                             ? "bg-rose-600 text-white shadow-sm"
                             : "bg-primary text-on-primary shadow-sm"
                           : "text-on-surface-variant hover:text-on-surface"
-                      }`}
+                        }`}
                     >
                       {opt.label}
                     </button>
@@ -1044,17 +1033,15 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                       return (
                         <tr
                           key={`${trx.entryType}-${trx.id}`}
-                          className={`transition-colors ${
-                            isExpense
+                          className={`transition-colors ${isExpense
                               ? "bg-rose-50/70 hover:bg-rose-100/70"
                               : "bg-emerald-50/50 hover:bg-emerald-100/50"
-                          }`}
+                            }`}
                         >
                           {/* ID Transaksi */}
                           <td
-                            className={`py-4 px-space-lg font-label-md text-label-md font-mono font-semibold ${
-                              isExpense ? "text-rose-700" : "text-primary"
-                            }`}
+                            className={`py-4 px-space-lg font-label-md text-label-md font-mono font-semibold ${isExpense ? "text-rose-700" : "text-primary"
+                              }`}
                           >
                             {trx.invoice || trx.id}
                           </td>
@@ -1068,11 +1055,10 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                           <td className="py-4 px-space-md">
                             <div className="flex items-center gap-3">
                               <div
-                                className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
-                                  isExpense
+                                className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${isExpense
                                     ? "bg-rose-200 text-rose-800"
                                     : "bg-emerald-200 text-emerald-800"
-                                }`}
+                                  }`}
                               >
                                 {trx.initials}
                               </div>
@@ -1123,9 +1109,8 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
 
                           {/* Nominal */}
                           <td
-                            className={`py-4 px-space-md text-right font-label-md text-label-md font-mono font-bold whitespace-nowrap ${
-                              isExpense ? "text-rose-700" : "text-emerald-700"
-                            }`}
+                            className={`py-4 px-space-md text-right font-label-md text-label-md font-mono font-bold whitespace-nowrap ${isExpense ? "text-rose-700" : "text-emerald-700"
+                              }`}
                           >
                             {isExpense ? trx.amount : `+${trx.amount}`}
                           </td>
@@ -1165,7 +1150,6 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                         </tr>
                       );
                     });
-                    ));
                   })()}
                 </tbody>
               </table>
@@ -1195,11 +1179,10 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                       key={num}
                       type="button"
                       onClick={() => setActivePage(num)}
-                      className={`px-3 py-1 rounded-lg font-label-sm text-label-sm transition-all shadow-sm ${
-                        safePage === num
+                      className={`px-3 py-1 rounded-lg font-label-sm text-label-sm transition-all shadow-sm ${safePage === num
                           ? "bg-primary text-on-primary"
                           : "bg-surface-container-lowest text-on-surface hover:bg-surface-container-high"
-                      }`}
+                        }`}
                     >
                       {num}
                     </button>
