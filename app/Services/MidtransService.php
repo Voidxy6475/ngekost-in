@@ -8,23 +8,38 @@ use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Throwable;
 
+/**
+ * Layanan integrasi payment gateway Midtrans (Snap API, Core API, dan verifikasi webhook).
+ */
 class MidtransService
 {
+    /**
+     * Mengambil Server Key Midtrans dari konfigurasi.
+     */
     public function serverKey(): string
     {
         return (string) config('services.midtrans.server_key', '');
     }
 
+    /**
+     * Mengambil Client Key Midtrans dari konfigurasi.
+     */
     public function clientKey(): string
     {
         return (string) config('services.midtrans.client_key', '');
     }
 
+    /**
+     * Menentukan apakah aplikasi berjalan di mode produksi Midtrans.
+     */
     public function isProduction(): bool
     {
         return (bool) config('services.midtrans.is_production', false);
     }
 
+    /**
+     * Mengembalikan base URL endpoint Snap API (production atau sandbox).
+     */
     public function snapBaseUrl(): string
     {
         return $this->isProduction()
@@ -32,6 +47,9 @@ class MidtransService
             : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
     }
 
+    /**
+     * Mengembalikan base URL endpoint Core API (production atau sandbox).
+     */
     public function coreBaseUrl(): string
     {
         return $this->isProduction()
@@ -40,7 +58,7 @@ class MidtransService
     }
 
     /**
-     * Creates a Snap transaction token + redirect URL for the given Transaction model.
+     * Membuat transaksi Snap Midtrans dan mengembalikan token, redirect URL, serta order_id.
      *
      * @return array{token: string, redirect_url: string, order_id: string}
      */
@@ -114,7 +132,7 @@ class MidtransService
     }
 
     /**
-     * Validates Midtrans Webhook SHA-512 signature key.
+     * Memvalidasi signature_key SHA-512 dari webhook Midtrans.
      */
     public function verifySignature(string $orderId, string $statusCode, string $grossAmount, string $signatureKey): bool
     {
@@ -129,7 +147,7 @@ class MidtransService
     }
 
     /**
-     * Queries transaction status directly from Midtrans Core API.
+     * Mengambil status transaksi terbaru langsung dari Midtrans Core API.
      *
      * @return array<string, mixed>|null
      */
@@ -157,7 +175,7 @@ class MidtransService
     }
 
     /**
-     * Maps Midtrans transaction_status + fraud_status to NgeKost-In transaction status.
+     * Memetakan transaction_status dan fraud_status dari Midtrans ke status transaksi NgeKost-In.
      */
     public function mapStatus(string $transactionStatus, string $fraudStatus = ''): string
     {

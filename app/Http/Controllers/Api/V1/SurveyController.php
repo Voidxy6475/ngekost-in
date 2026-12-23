@@ -9,8 +9,14 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
+/**
+ * Controller untuk menangani pengajuan jadwal survei kamar dan daftar tunggu (waiting list).
+ */
 class SurveyController extends Controller
 {
+    /**
+     * Menyimpan permintaan survei lokasi atau pendaftaran waiting list dari calon penghuni.
+     */
     public function store(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
@@ -61,6 +67,9 @@ class SurveyController extends Controller
         ], 201);
     }
 
+    /**
+     * Menampilkan seluruh daftar pengajuan survei dan waiting list untuk admin.
+     */
     public function adminIndex(): JsonResponse
     {
         $items = SurveyRequest::orderBy('createdAt', 'desc')->get()->map(fn (SurveyRequest $s) => $s->toApiArray());

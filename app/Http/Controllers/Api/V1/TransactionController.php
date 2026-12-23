@@ -18,6 +18,9 @@ use InvalidArgumentException;
 use MongoDB\BSON\ObjectId;
 use Throwable;
 
+/**
+ * Controller untuk mengelola transaksi pemesanan, pembayaran sewa, bukti transfer, dan verifikasi admin.
+ */
 class TransactionController extends Controller
 {
     public function __construct(
@@ -25,6 +28,9 @@ class TransactionController extends Controller
         private readonly UploadService $uploader,
     ) {}
 
+    /**
+     * Menampilkan daftar transaksi (penghuni hanya melihat miliknya, admin melihat semua).
+     */
     public function index(Request $request): JsonResponse
     {
         /** @var MongoUser $user */
@@ -72,6 +78,9 @@ class TransactionController extends Controller
         ]);
     }
 
+    /**
+     * Menampilkan detail satu transaksi berdasarkan ID, order_id, atau nomor invoice.
+     */
     public function show(Request $request, string $id): JsonResponse
     {
         /** @var MongoUser $user */
@@ -94,6 +103,9 @@ class TransactionController extends Controller
         ]);
     }
 
+    /**
+     * Membuat transaksi pemesanan/perpanjangan sewa baru dengan atomic lock untuk mencegah double-booking.
+     */
     public function store(Request $request): JsonResponse
     {
         /** @var MongoUser $user */
@@ -258,6 +270,9 @@ class TransactionController extends Controller
         ], 201);
     }
 
+    /**
+     * Mengunggah bukti transfer manual dan mengubah status transaksi menjadi Menunggu Verifikasi.
+     */
     public function uploadProof(Request $request, string $id): JsonResponse
     {
         /** @var MongoUser $user */
@@ -322,6 +337,9 @@ class TransactionController extends Controller
         ]);
     }
 
+    /**
+     * Memverifikasi pembayaran manual oleh admin (Lunas atau Ditolak) dan menyinkronkan status kamar.
+     */
     public function adminVerify(Request $request, string $id): JsonResponse
     {
         $transaction = Transaction::find($id)
@@ -380,7 +398,7 @@ class TransactionController extends Controller
     }
 
     /**
-     * Cancels and removes an unpaid/failed Midtrans checkout transaction and releases its room lock.
+     * Membatalkan dan menghapus transaksi yang belum dibayar/gagal serta melepaskan kunci kamar.
      */
     public function cancel(Request $request, string $id): JsonResponse
     {
@@ -420,6 +438,9 @@ class TransactionController extends Controller
         ]);
     }
 
+    /**
+     * Menyinkronkan status kamar, kontrak penghuni, dan kunci pemesanan setelah status pembayaran berubah.
+     */
     public function syncRoomAndTenantAfterPayment(Transaction $transaction, string $status): void
     {
         $room = $transaction->room_id

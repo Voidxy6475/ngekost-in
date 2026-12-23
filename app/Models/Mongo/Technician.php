@@ -4,14 +4,20 @@ namespace App\Models\Mongo;
 
 use MongoDB\Laravel\Eloquent\Model;
 
+/**
+ * Model MongoDB untuk menyimpan data mitra teknisi perbaikan fasilitas kost.
+ */
 class Technician extends Model
 {
+    // Koneksi database dan nama koleksi MongoDB
     protected $connection = 'mongodb';
     protected $collection = 'technicians';
 
+    // Penamaan field timestamp sesuai konvensi dokumen MongoDB
     public const CREATED_AT = 'createdAt';
     public const UPDATED_AT = 'updatedAt';
 
+    // Daftar field yang boleh diisi secara mass-assignment
     protected $fillable = [
         'name',
         'short_name',
@@ -25,6 +31,9 @@ class Technician extends Model
         'avatar_class',
     ];
 
+    /**
+     * Mengubah dokumen teknisi menjadi array terstruktur untuk respons API.
+     */
     public function toApiArray(): array
     {
         return [

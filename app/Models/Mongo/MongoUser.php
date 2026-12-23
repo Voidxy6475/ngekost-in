@@ -4,14 +4,20 @@ namespace App\Models\Mongo;
 
 use MongoDB\Laravel\Eloquent\Model;
 
+/**
+ * Model MongoDB untuk menyimpan data pengguna (penghuni dan admin kost).
+ */
 class MongoUser extends Model
 {
+    // Koneksi database dan nama koleksi MongoDB
     protected $connection = 'mongodb';
     protected $collection = 'users';
 
+    // Penamaan field timestamp sesuai konvensi dokumen MongoDB
     public const CREATED_AT = 'createdAt';
     public const UPDATED_AT = 'updatedAt';
 
+    // Daftar field yang boleh diisi secara mass-assignment
     protected $fillable = [
         'name',
         'email',
@@ -37,10 +43,14 @@ class MongoUser extends Model
         'status',
     ];
 
+    // Sembunyikan field sensitif dari serialisasi JSON
     protected $hidden = [
         'password',
     ];
 
+    /**
+     * Konversi tipe data atribut dokumen secara otomatis.
+     */
     protected function casts(): array
     {
         return [
@@ -51,6 +61,9 @@ class MongoUser extends Model
         ];
     }
 
+    /**
+     * Mengembalikan array data pengguna yang aman untuk respons API (tanpa password, NIK disamarkan).
+     */
     public function toSafeArray(): array
     {
         $nik = (string) ($this->nik ?? '');

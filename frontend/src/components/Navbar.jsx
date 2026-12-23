@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import Icon from "./Icon";
 import NotificationBell from "./NotificationBell";
 
+// Daftar tautan navigasi utama untuk pengguna publik dan penghuni
 const NAV_LINKS = [
   { label: "Beranda", href: "#beranda", page: "beranda" },
   { label: "Kamar & Fasilitas", href: "#katalog", page: "katalog" },
@@ -11,14 +12,21 @@ const NAV_LINKS = [
   { label: "Layanan", href: "#layanan", page: "layanan" },
 ];
 
+/**
+ * Komponen Navbar
+ * Navigasi utama (fixed header) untuk halaman publik dan portal penghuni,
+ * dilengkapi tombol notifikasi, status akun login, dan menu responsif mobile.
+ */
 export default function Navbar({ onNavigate, activePage = "beranda" }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
 
+  // Mengecek apakah tautan navigasi sedang aktif
   function isLinkActive(link) {
     return link.page === activePage;
   }
 
+  // Handler klik menu navigasi
   function handleNavClick(event, link) {
     event.preventDefault();
     setMenuOpen(false);
@@ -31,6 +39,7 @@ export default function Navbar({ onNavigate, activePage = "beranda" }) {
     }
   }
 
+  // Handler klik tombol Masuk / Daftar Akun
   function handleAuthClick(event, mode) {
     event.preventDefault();
     setMenuOpen(false);
@@ -39,6 +48,7 @@ export default function Navbar({ onNavigate, activePage = "beranda" }) {
     }
   }
 
+  // Handler logout dan kembali ke beranda
   async function handleLogout() {
     setMenuOpen(false);
     await logout();

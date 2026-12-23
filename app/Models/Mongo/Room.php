@@ -4,14 +4,20 @@ namespace App\Models\Mongo;
 
 use MongoDB\Laravel\Eloquent\Model;
 
+/**
+ * Model MongoDB untuk menyimpan data unit kamar kost.
+ */
 class Room extends Model
 {
+    // Koneksi database dan nama koleksi MongoDB
     protected $connection = 'mongodb';
     protected $collection = 'rooms';
 
+    // Penamaan field timestamp sesuai konvensi dokumen MongoDB
     public const CREATED_AT = 'createdAt';
     public const UPDATED_AT = 'updatedAt';
 
+    // Daftar field yang boleh diisi secara mass-assignment
     protected $fillable = [
         'room_number',
         'title',
@@ -34,6 +40,9 @@ class Room extends Model
         'is_catalog_featured',
     ];
 
+    /**
+     * Konversi tipe data atribut dokumen secara otomatis.
+     */
     protected function casts(): array
     {
         return [
@@ -44,6 +53,9 @@ class Room extends Model
         ];
     }
 
+    /**
+     * Mengambil harga sewa bulanan kamar dalam satuan Rupiah (integer).
+     */
     public function monthlyPrice(): int
     {
         $pricing = $this->pricing ?? [];
@@ -51,6 +63,9 @@ class Room extends Model
         return (int) ($pricing['monthly'] ?? 0);
     }
 
+    /**
+     * Mengubah dokumen kamar menjadi array terstruktur untuk respons API frontend.
+     */
     public function toApiArray(): array
     {
         $pricing = $this->pricing ?? [

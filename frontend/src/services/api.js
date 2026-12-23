@@ -13,9 +13,11 @@ export const MIDTRANS_SNAP_URL =
   import.meta.env.VITE_MIDTRANS_SNAP_URL ||
   "https://app.sandbox.midtrans.com/snap/snap.js";
 
+// Key penyimpanan sesi di localStorage
 const TOKEN_KEY = "ngekostin_jwt_token";
 const USER_KEY = "ngekostin_user_data";
 
+// Helper pengelolaan token JWT dan data pengguna di localStorage
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY) || "";
 }

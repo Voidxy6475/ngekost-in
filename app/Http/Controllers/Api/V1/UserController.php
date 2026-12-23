@@ -13,10 +13,16 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use InvalidArgumentException;
 
+/**
+ * Controller untuk mengelola profil penghuni, unggah KTP, serta manajemen penghuni oleh admin.
+ */
 class UserController extends Controller
 {
     public function __construct(private readonly UploadService $uploader) {}
 
+    /**
+     * Mengambil data profil pengguna beserta informasi kamar aktif dan masa sewa.
+     */
     public function profile(Request $request): JsonResponse
     {
         /** @var MongoUser $user */
@@ -51,6 +57,9 @@ class UserController extends Controller
         ]);
     }
 
+    /**
+     * Memperbarui data profil penghuni dan menangani unggah ulang foto KTP.
+     */
     public function updateProfile(Request $request): JsonResponse
     {
         /** @var MongoUser $user */
@@ -137,6 +146,9 @@ class UserController extends Controller
         ]);
     }
 
+    /**
+     * Menampilkan daftar seluruh penghuni untuk panel admin lengkap dengan status KTP dan sisa masa sewa.
+     */
     public function adminIndex(Request $request): JsonResponse
     {
         $query = MongoUser::where('role', 'tenant');
@@ -194,6 +206,9 @@ class UserController extends Controller
         ]);
     }
 
+    /**
+     * Memverifikasi atau mengubah status dokumen KTP penghuni (khusus admin).
+     */
     public function verifyKtp(Request $request, string $id): JsonResponse
     {
         $user = MongoUser::find($id);

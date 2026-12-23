@@ -4,14 +4,20 @@ namespace App\Models\Mongo;
 
 use MongoDB\Laravel\Eloquent\Model;
 
+/**
+ * Model MongoDB untuk menyimpan pengajuan jadwal survei lokasi dan daftar tunggu (waiting list).
+ */
 class SurveyRequest extends Model
 {
+    // Koneksi database dan nama koleksi MongoDB
     protected $connection = 'mongodb';
     protected $collection = 'surveys';
 
+    // Penamaan field timestamp sesuai konvensi dokumen MongoDB
     public const CREATED_AT = 'createdAt';
     public const UPDATED_AT = 'updatedAt';
 
+    // Daftar field yang boleh diisi secara mass-assignment
     protected $fillable = [
         'type', // 'survey' | 'waiting_list'
         'room_id',
@@ -25,6 +31,9 @@ class SurveyRequest extends Model
         'status',
     ];
 
+    /**
+     * Mengubah dokumen survei menjadi array terstruktur untuk respons API.
+     */
     public function toApiArray(): array
     {
         return [

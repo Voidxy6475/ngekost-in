@@ -4,14 +4,20 @@ namespace App\Models\Mongo;
 
 use MongoDB\Laravel\Eloquent\Model;
 
+/**
+ * Model MongoDB untuk menyimpan data transaksi pemesanan dan pembayaran sewa kamar.
+ */
 class Transaction extends Model
 {
+    // Koneksi database dan nama koleksi MongoDB
     protected $connection = 'mongodb';
     protected $collection = 'transactions';
 
+    // Penamaan field timestamp sesuai konvensi dokumen MongoDB
     public const CREATED_AT = 'createdAt';
     public const UPDATED_AT = 'updatedAt';
 
+    // Daftar field yang boleh diisi secara mass-assignment
     protected $fillable = [
         'invoice_number',
         'order_id',
@@ -45,6 +51,9 @@ class Transaction extends Model
         'paid_at',
     ];
 
+    /**
+     * Konversi tipe data atribut dokumen secara otomatis.
+     */
     protected function casts(): array
     {
         return [
@@ -63,6 +72,9 @@ class Transaction extends Model
         ];
     }
 
+    /**
+     * Mengubah dokumen transaksi menjadi array terstruktur (lengkap dengan format UI dan tanggal).
+     */
     public function toApiArray(): array
     {
         $status = $this->status ?? 'Belum Bayar';

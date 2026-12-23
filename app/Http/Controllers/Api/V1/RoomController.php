@@ -8,8 +8,14 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
+/**
+ * Controller untuk mengelola data katalog kamar kost (baca publik & CRUD khusus admin).
+ */
 class RoomController extends Controller
 {
+    /**
+     * Menampilkan daftar kamar dengan dukungan filter status, tipe, lantai, pencarian, dan pengurutan.
+     */
     public function index(Request $request): JsonResponse
     {
         $query = Room::query();
@@ -69,6 +75,9 @@ class RoomController extends Controller
         ]);
     }
 
+    /**
+     * Menampilkan detail satu unit kamar berdasarkan ID MongoDB atau kode nomor kamar.
+     */
     public function show(string $id): JsonResponse
     {
         $room = Room::find($id) ?: Room::where('room_number', strtoupper($id))->first();
@@ -85,6 +94,9 @@ class RoomController extends Controller
         ]);
     }
 
+    /**
+     * Menambahkan unit kamar baru (khusus admin).
+     */
     public function store(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
@@ -173,6 +185,9 @@ class RoomController extends Controller
         ], 201);
     }
 
+    /**
+     * Memperbarui data unit kamar yang sudah ada (khusus admin).
+     */
     public function update(Request $request, string $id): JsonResponse
     {
         $room = Room::find($id) ?: Room::where('room_number', strtoupper($id))->first();
@@ -257,6 +272,9 @@ class RoomController extends Controller
         ]);
     }
 
+    /**
+     * Menghapus unit kamar dari database (khusus admin).
+     */
     public function destroy(string $id): JsonResponse
     {
         $room = Room::find($id) ?: Room::where('room_number', strtoupper($id))->first();
@@ -273,6 +291,9 @@ class RoomController extends Controller
         ]);
     }
 
+    /**
+     * Menormalisasi variasi input status kamar ke label standar (Tersedia, Penuh, Maintenance).
+     */
     private function normalizeStatus(string $raw): string
     {
         return match (strtolower(trim($raw))) {

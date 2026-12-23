@@ -8,15 +8,21 @@ import {
   setToken,
 } from "../services/api";
 
+// Context global untuk mengelola state autentikasi JWT, data pengguna, dan notifikasi
 const AuthContext = createContext(null);
 
+/**
+ * Provider autentikasi yang membungkus aplikasi React.
+ */
 export function AuthProvider({ children }) {
+  // State sesi pengguna dan notifikasi
   const [user, setUser] = useState(() => getStoredUser());
   const [token, setTokenState] = useState(() => getToken());
   const [loading, setLoading] = useState(() => Boolean(getToken()));
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
+  // Mengambil daftar notifikasi pengguna dari backend API
   const fetchNotifications = useCallback(async () => {
     if (!getToken()) {
       setNotifications([]);
@@ -32,6 +38,7 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  // Memvalidasi token JWT dan menyegarkan data profil pengguna yang sedang login
   const refreshUser = useCallback(async () => {
     const activeToken = getToken();
     if (!activeToken) {
@@ -65,6 +72,7 @@ export function AuthProvider({ children }) {
     }
   }, [token, refreshUser]);
 
+  // Menyimpan token dan data pengguna ke localStorage serta state React
   const saveSession = useCallback(
     (newToken, newUser) => {
       setToken(newToken);
@@ -76,6 +84,7 @@ export function AuthProvider({ children }) {
     [fetchNotifications]
   );
 
+  // Fungsi login ke endpoint /auth/login
   const login = useCallback(
     async ({ email, password, role }) => {
       const res = await api.login({ email, password, role });
@@ -85,6 +94,7 @@ export function AuthProvider({ children }) {
     [saveSession]
   );
 
+  // Fungsi registrasi akun baru ke endpoint /auth/register
   const register = useCallback(
     async (formDataOrPayload) => {
       const res = await api.register(formDataOrPayload);
@@ -94,6 +104,7 @@ export function AuthProvider({ children }) {
     [saveSession]
   );
 
+  // Fungsi logout dan pembersihan sesi lokal
   const logout = useCallback(async () => {
     try {
       if (getToken()) await api.logout();
@@ -108,6 +119,7 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  // Menandai satu notifikasi sebagai sudah dibaca
   const markRead = useCallback(
     async (id) => {
       try {
@@ -120,6 +132,7 @@ export function AuthProvider({ children }) {
     [fetchNotifications]
   );
 
+  // Menandai seluruh notifikasi sebagai sudah dibaca
   const markAllRead = useCallback(async () => {
     try {
       await api.markAllNotificationsRead();
@@ -157,6 +170,9 @@ export function AuthProvider({ children }) {
   );
 }
 
+/**
+ * Custom hook untuk mengakses state dan fungsi AuthContext dari komponen mana saja.
+ */
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) {

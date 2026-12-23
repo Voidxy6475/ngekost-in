@@ -4,14 +4,20 @@ namespace App\Models\Mongo;
 
 use MongoDB\Laravel\Eloquent\Model;
 
+/**
+ * Model MongoDB untuk menyimpan notifikasi sistem bagi penghuni dan admin.
+ */
 class SystemNotification extends Model
 {
+    // Koneksi database dan nama koleksi MongoDB
     protected $connection = 'mongodb';
     protected $collection = 'notifications';
 
+    // Penamaan field timestamp sesuai konvensi dokumen MongoDB
     public const CREATED_AT = 'createdAt';
     public const UPDATED_AT = 'updatedAt';
 
+    // Daftar field yang boleh diisi secara mass-assignment
     protected $fillable = [
         'user_id',
         'target_role',
@@ -22,6 +28,9 @@ class SystemNotification extends Model
         'meta',
     ];
 
+    /**
+     * Konversi tipe data atribut dokumen secara otomatis.
+     */
     protected function casts(): array
     {
         return [
@@ -31,6 +40,9 @@ class SystemNotification extends Model
         ];
     }
 
+    /**
+     * Mengubah dokumen notifikasi menjadi array terstruktur untuk respons API.
+     */
     public function toApiArray(): array
     {
         return [

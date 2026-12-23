@@ -18,8 +18,14 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
+/**
+ * Controller untuk statistik dashboard admin, rekap keuangan, grafik pendapatan, dan ekspor PDF/Excel.
+ */
 class AdminDashboardController extends Controller
 {
+    /**
+     * Mengambil metrik ringkasan dashboard admin dan denah status kamar per lantai.
+     */
     public function dashboard(): JsonResponse
     {
         $rooms = Room::all();
@@ -114,6 +120,9 @@ class AdminDashboardController extends Controller
         ]);
     }
 
+    /**
+     * Menghitung rekap keuangan (pemasukan, tunggakan, biaya perbaikan) dan data grafik berdasarkan rentang waktu.
+     */
     public function financeRecap(Request $request): JsonResponse
     {
         $query = Transaction::query();
@@ -274,6 +283,9 @@ class AdminDashboardController extends Controller
         ]);
     }
 
+    /**
+     * Memformat nominal Rupiah ke bentuk singkat (rb, jt, M) untuk label grafik.
+     */
     private function formatShortRupiah(int $amount): string
     {
         if ($amount >= 1_000_000_000) {
@@ -295,6 +307,9 @@ class AdminDashboardController extends Controller
         return 'Rp 0';
     }
 
+    /**
+     * Menghitung batas atas sumbu Y grafik agar angka terlihat rapi.
+     */
     private function niceChartMax(int $maxAmount): int
     {
         if ($maxAmount <= 0) {
@@ -313,6 +328,9 @@ class AdminDashboardController extends Controller
         return (int) ceil($nice * $magnitude);
     }
 
+    /**
+     * Mengekspor laporan rekap keuangan ke dalam format PDF (Dompdf) atau Excel (PhpSpreadsheet).
+     */
     public function exportFinance(Request $request): Response
     {
         $format = strtolower((string) $request->input('format', 'xlsx'));

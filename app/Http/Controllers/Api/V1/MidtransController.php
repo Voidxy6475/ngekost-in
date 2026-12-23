@@ -12,6 +12,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
+/**
+ * Controller untuk menangani alur pembayaran Midtrans (Snap Token, Webhook, dan Cek Status).
+ */
 class MidtransController extends Controller
 {
     public function __construct(
@@ -20,7 +23,7 @@ class MidtransController extends Controller
     ) {}
 
     /**
-     * Generates or returns an existing Midtrans Snap token for a transaction.
+     * Membuat atau memperbarui Midtrans Snap token untuk sebuah transaksi.
      */
     public function createSnap(Request $request): JsonResponse
     {
@@ -88,8 +91,8 @@ class MidtransController extends Controller
     }
 
     /**
-     * Public Webhook endpoint called by Midtrans servers.
-     * Validates SHA-512 signature_key and updates transaction + room status idempotently.
+     * Endpoint Webhook publik yang dipanggil server Midtrans.
+     * Memvalidasi signature_key SHA-512 dan memperbarui status transaksi secara idempoten.
      */
     public function webhook(Request $request): JsonResponse
     {
@@ -147,8 +150,7 @@ class MidtransController extends Controller
     }
 
     /**
-     * Checks live status directly from Midtrans Core API and syncs MongoDB.
-     * Super useful during local development before setting up a public ngrok webhook URL.
+     * Mengecek status transaksi secara langsung ke Midtrans Core API dan menyinkronkannya ke MongoDB.
      */
     public function checkStatus(Request $request, string $orderId): JsonResponse
     {
@@ -207,6 +209,8 @@ class MidtransController extends Controller
     }
 
     /**
+     * Menerapkan perubahan status dari payload Midtrans ke dokumen transaksi, kamar, dan notifikasi.
+     *
      * @param  array<string, mixed>  $payload
      */
     private function applyMidtransUpdate(Transaction $transaction, string $nextStatus, array $payload): void

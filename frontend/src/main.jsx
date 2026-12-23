@@ -4,6 +4,7 @@ import "./index.css";
 import App from "./App.jsx";
 import { AuthProvider } from "./context/AuthContext.jsx";
 
+// Entry point aplikasi React: membungkus komponen utama App dengan AuthProvider
 createRoot(document.getElementById("root")).render(
   <StrictMode>
     <AuthProvider>

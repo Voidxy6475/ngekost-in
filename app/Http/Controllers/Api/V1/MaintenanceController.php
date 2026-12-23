@@ -14,10 +14,16 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use InvalidArgumentException;
 
+/**
+ * Controller untuk mengelola laporan kerusakan fasilitas kamar dan daftar mitra teknisi.
+ */
 class MaintenanceController extends Controller
 {
     public function __construct(private readonly UploadService $uploader) {}
 
+    /**
+     * Menampilkan daftar laporan kerusakan (penghuni melihat miliknya, admin melihat seluruh laporan).
+     */
     public function index(Request $request): JsonResponse
     {
         /** @var MongoUser $user */
@@ -61,6 +67,9 @@ class MaintenanceController extends Controller
         ]);
     }
 
+    /**
+     * Menyimpan laporan kerusakan baru dari penghuni beserta foto bukti opsional.
+     */
     public function store(Request $request): JsonResponse
     {
         /** @var MongoUser $user */
@@ -172,6 +181,9 @@ class MaintenanceController extends Controller
         ], 201);
     }
 
+    /**
+     * Memperbarui status pengerjaan, penugasan teknisi, catatan, dan biaya perbaikan (khusus admin).
+     */
     public function adminUpdate(Request $request, string $id): JsonResponse
     {
         $report = MaintenanceReport::find($id)
@@ -248,6 +260,9 @@ class MaintenanceController extends Controller
         ]);
     }
 
+    /**
+     * Menampilkan daftar seluruh mitra teknisi yang tersimpan.
+     */
     public function technicians(): JsonResponse
     {
         $items = Technician::orderBy('createdAt', 'desc')->get()->map(fn (Technician $t) => $t->toApiArray());
@@ -258,6 +273,9 @@ class MaintenanceController extends Controller
         ]);
     }
 
+    /**
+     * Menambahkan data kontak mitra teknisi baru (khusus admin).
+     */
     public function storeTechnician(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [

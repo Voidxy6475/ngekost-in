@@ -14,6 +14,7 @@ import HalamanManajemenKamar from "./pages/Admin Pages/HalamanManajemenKamar";
 import HalamanRekapKeuangan from "./pages/Admin Pages/HalamanRekapKeuangan";
 import HalamanLaporanKerusakanAdmin from "./pages/Admin Pages/HalamanLaporanKerusakanAdmin";
 
+// Daftar halaman yang memerlukan autentikasi penghuni (tenant) dan khusus admin
 const TENANT_PAGES = ["detail", "profil", "tagihan", "layanan"];
 const ADMIN_PAGES = [
   "admin-dashboard",
@@ -23,14 +24,19 @@ const ADMIN_PAGES = [
   "admin-perbaikan",
 ];
 
+/**
+ * Komponen root aplikasi frontend NgeKost-In.
+ * Mengatur navigasi antar halaman (routing berbasis state), guard RBAC, dan sinkronisasi status Midtrans.
+ */
 export default function App() {
+  // State autentikasi dan navigasi halaman
   const { isAuthenticated, isAdmin, loading } = useAuth();
   const [currentPage, setCurrentPage] = useState("beranda");
   const [pendingPage, setPendingPage] = useState(null);
   const [authInitialRole, setAuthInitialRole] = useState("tenant");
   const [selectedOrderUnit, setSelectedOrderUnit] = useState(null);
 
-  // Sync payment status if returning from Midtrans redirect URL
+  // Sinkronkan status pembayaran apabila pengguna kembali dari redirect URL Midtrans
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const orderId = params.get("order_id");
@@ -45,6 +51,7 @@ export default function App() {
     }
   }, [isAuthenticated]);
 
+  // Fungsi navigasi halaman lengkap dengan pemeriksaan hak akses (RBAC guard)
   function handleNavigate(targetPage, sectionHref, initialRole = "tenant") {
     if (targetPage === "login" || targetPage === "register") {
       setAuthInitialRole(initialRole);
@@ -53,7 +60,7 @@ export default function App() {
       return;
     }
 
-    // RBAC Route Guards
+    // RBAC Route Guard: halaman admin hanya dapat diakses oleh role admin
     if (ADMIN_PAGES.includes(targetPage) && (!isAuthenticated || !isAdmin)) {
       setPendingPage(targetPage);
       setAuthInitialRole("owner");
@@ -83,6 +90,7 @@ export default function App() {
     });
   }
 
+  // Handler saat pengguna memilih unit kamar untuk dipesan dari katalog/beranda
   function handleOrderUnit(unit) {
     setSelectedOrderUnit(unit);
     if (!isAuthenticated) {
@@ -95,6 +103,7 @@ export default function App() {
     handleNavigate("detail");
   }
 
+  // Handler pengalihan halaman setelah login atau registrasi berhasil
   function handleAuthSuccess(role) {
     if (role === "owner" || role === "admin") {
       const next =
@@ -114,6 +123,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  // Tampilan indikator loading saat memvalidasi sesi JWT
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f8f9ff] text-[#00685f]">
@@ -125,6 +135,9 @@ export default function App() {
     );
   }
 
+  // ========================================================================
+  // RENDER HALAMAN ADMIN
+  // ========================================================================
   if (currentPage === "admin-dashboard") {
     return <HalamanDashboardAdmin onNavigate={handleNavigate} />;
   }
@@ -141,6 +154,9 @@ export default function App() {
     return <HalamanLaporanKerusakanAdmin onNavigate={handleNavigate} />;
   }
 
+  // ========================================================================
+  // RENDER HALAMAN AUTENTIKASI (LOGIN / REGISTER)
+  // ========================================================================
   if (currentPage === "login" || currentPage === "register") {
     return (
       <HalamanLoginRegister
@@ -154,6 +170,9 @@ export default function App() {
     );
   }
 
+  // ========================================================================
+  // RENDER HALAMAN PUBLIK & PENGHUNI
+  // ========================================================================
   if (currentPage === "katalog") {
     return (
       <HalamanKatalogProduk

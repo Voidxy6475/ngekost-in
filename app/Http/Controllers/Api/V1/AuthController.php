@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use InvalidArgumentException;
 
+/**
+ * Controller untuk menangani autentikasi API (registrasi, login, profil sesi, dan logout).
+ */
 class AuthController extends Controller
 {
     public function __construct(
@@ -20,6 +23,9 @@ class AuthController extends Controller
         private readonly UploadService $uploader,
     ) {}
 
+    /**
+     * Mendaftarkan akun penghuni baru (beserta unggah foto KTP opsional) dan mengembalikan token JWT.
+     */
     public function register(Request $request): JsonResponse
     {
         $rawIdCard = $request->files->get('id_card');
@@ -133,6 +139,9 @@ class AuthController extends Controller
         ], 201);
     }
 
+    /**
+     * Memverifikasi kredensial email/nomor HP dan kata sandi, lalu mengembalikan token JWT.
+     */
     public function login(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
@@ -192,6 +201,9 @@ class AuthController extends Controller
         ]);
     }
 
+    /**
+     * Mengembalikan data pengguna yang sedang terautentikasi berdasarkan token JWT.
+     */
     public function me(Request $request): JsonResponse
     {
         /** @var MongoUser $user */
@@ -203,6 +215,9 @@ class AuthController extends Controller
         ]);
     }
 
+    /**
+     * Logout pengguna (token JWT dihapus di sisi klien).
+     */
     public function logout(): JsonResponse
     {
         return response()->json([

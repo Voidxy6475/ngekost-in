@@ -4,14 +4,20 @@ namespace App\Models\Mongo;
 
 use MongoDB\Laravel\Eloquent\Model;
 
+/**
+ * Model MongoDB untuk menyimpan laporan kerusakan / pemeliharaan fasilitas kamar.
+ */
 class MaintenanceReport extends Model
 {
+    // Koneksi database dan nama koleksi MongoDB
     protected $connection = 'mongodb';
     protected $collection = 'maintenance_reports';
 
+    // Penamaan field timestamp sesuai konvensi dokumen MongoDB
     public const CREATED_AT = 'createdAt';
     public const UPDATED_AT = 'updatedAt';
 
+    // Daftar field yang boleh diisi secara mass-assignment
     protected $fillable = [
         'ticket_code',
         'user_id',
@@ -38,6 +44,9 @@ class MaintenanceReport extends Model
         'resolved_at',
     ];
 
+    /**
+     * Konversi tipe data atribut dokumen secara otomatis.
+     */
     protected function casts(): array
     {
         return [
@@ -50,6 +59,9 @@ class MaintenanceReport extends Model
         ];
     }
 
+    /**
+     * Mengubah dokumen laporan kerusakan menjadi array terstruktur untuk respons API.
+     */
     public function toApiArray(): array
     {
         $photoUrls = is_array($this->photo_urls) ? array_values($this->photo_urls) : [];

@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import Icon from "./Icon";
 
+/**
+ * Komponen NotificationBell
+ * Tombol lonceng notifikasi dengan lencana jumlah pesan belum dibaca
+ * serta dropdown daftar notifikasi terbaru pengguna/admin.
+ */
 export default function NotificationBell({ className = "" }) {
   const {
     isAuthenticated,
@@ -14,6 +19,7 @@ export default function NotificationBell({ className = "" }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
 
+  // Tutup dropdown notifikasi ketika pengguna mengklik di luar area komponen
   useEffect(() => {
     function handleOutside(e) {
       if (wrapRef.current && !wrapRef.current.contains(e.target)) {

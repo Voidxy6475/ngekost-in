@@ -8,8 +8,14 @@ use App\Models\Mongo\SystemNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
+/**
+ * Controller untuk mengelola notifikasi sistem pengguna dan admin.
+ */
 class NotificationController extends Controller
 {
+    /**
+     * Mengambil daftar 30 notifikasi terbaru beserta jumlah notifikasi yang belum dibaca.
+     */
     public function index(Request $request): JsonResponse
     {
         /** @var MongoUser $user */
@@ -38,6 +44,9 @@ class NotificationController extends Controller
         ]);
     }
 
+    /**
+     * Menandai satu notifikasi tertentu sebagai sudah dibaca.
+     */
     public function markRead(Request $request, string $id): JsonResponse
     {
         /** @var MongoUser $user */
@@ -61,6 +70,9 @@ class NotificationController extends Controller
         ]);
     }
 
+    /**
+     * Menandai seluruh notifikasi pengguna atau admin sebagai sudah dibaca.
+     */
     public function markAllRead(Request $request): JsonResponse
     {
         /** @var MongoUser $user */

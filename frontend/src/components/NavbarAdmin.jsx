@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import Icon from "./Icon";
 import NotificationBell from "./NotificationBell";
 
+// Daftar menu sidebar khusus panel admin/pemilik kost
 const ADMIN_NAV_LINKS = [
   { label: "Dashboard", icon: "grid_view", page: "admin-dashboard" },
   { label: "Data Penghuni", icon: "group", page: "admin-penghuni" },
@@ -11,6 +12,11 @@ const ADMIN_NAV_LINKS = [
   { label: "Rekap Perbaikan", icon: "build", page: "admin-perbaikan" },
 ];
 
+/**
+ * Komponen NavbarAdmin
+ * Layout wrapper untuk seluruh halaman admin yang menyediakan sidebar navigasi,
+ * header pencarian, lonceng notifikasi, dan informasi akun admin.
+ */
 export default function NavbarAdmin({
   activePage = "admin-dashboard",
   onNavigate,
@@ -21,12 +27,14 @@ export default function NavbarAdmin({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { user, logout } = useAuth();
 
+  // Handler klik item menu sidebar admin
   function handleMenuClick(event, item) {
     event.preventDefault();
     setSidebarOpen(false);
     onNavigate?.(item.page);
   }
 
+  // Handler logout admin dan pengalihan ke halaman beranda
   async function handleLogoutClick(event) {
     event.preventDefault();
     setSidebarOpen(false);

@@ -6,6 +6,7 @@ import Icon from "../components/Icon";
 import ModalEditPenghuni from "../components/ModalEditPenghuni";
 import Navbar from "../components/Navbar";
 
+// Helper format tanggal ke format lokal Indonesia (id-ID)
 function formatDateID(isoString, options) {
   if (!isoString) return "-";
   const date = new Date(isoString);
@@ -13,6 +14,7 @@ function formatDateID(isoString, options) {
   return date.toLocaleDateString("id-ID", options);
 }
 
+// Helper mengambil inisial maksimal 2 huruf dari nama penghuni
 function getInitials(name) {
   const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "P";
@@ -20,6 +22,7 @@ function getInitials(name) {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
+// Memetakan objek user dari respons API ke struktur state profil di UI
 function mapUserToProfil(u) {
   return {
     nama: u?.name || "",
