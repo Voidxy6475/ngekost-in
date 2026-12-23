@@ -45,6 +45,47 @@ class AdminDashboardController extends Controller
         $totalMaintenanceCost = (int) $reports->sum('cost');
 
         // Group rooms into floor plans matching HalamanDashboardAdmin UI
+        // Kumpulkan laporan perbaikan aktif berdasarkan room_code dan room_id
+        $activeReportsList = $reports->whereIn('status', ['Terkirim', 'Sedang Dikerjakan']);
+        $activeReportByCode = [];
+        $activeReportById = [];
+        foreach ($activeReportsList as $rep) {
+            if ($rep->room_code) {
+                $activeReportByCode[strtoupper((string) $rep->room_code)] = $rep;
+            }
+            if ($rep->room_id) {
+                $activeReportById[(string) $rep->room_id] = $rep;
+            }
+        }
+
+        $resolveRoomFloorItem = function (Room $r) use ($activeReportByCode, $activeReportById) {
+            $activeRep = $activeReportById[(string) $r->_id]
+                ?? $activeReportByCode[strtoupper((string) $r->room_number)]
+                ?? null;
+
+            $hasMaintenance = $r->status === 'Maintenance' || $activeRep !== null;
+            $status = $hasMaintenance
+                ? 'maintenance'
+                : match ($r->status) {
+                    'Penuh' => 'occupied',
+                    default => 'available',
+                };
+
+            $note = $activeRep
+                ? ($activeRep->title.' ('.$activeRep->ticket_code.')')
+                : ($r->note ?: 'Dalam perbaikan fasilitas');
+
+            return [
+                'id' => (string) $r->_id,
+                'code' => $r->room_number,
+                'status' => $status,
+                'has_active_maintenance' => $activeRep !== null,
+                'tenant' => $r->current_tenant_name ?: null,
+                'price' => 'Rp '.number_format($r->monthlyPrice(), 0, ',', '.').'/bln',
+                'note' => $note,
+            ];
+        };
+
         $floorOrder = ['Lantai 3', 'Lantai 2', 'Lantai 1'];
         $grouped = $rooms->groupBy('floor');
         $floorPlans = [];
@@ -58,22 +99,7 @@ class AdminDashboardController extends Controller
             $floorPlans[] = [
                 'floorBadge' => strtoupper($floorName),
                 'subtitle' => 'Tipe '.$sampleType,
-                'rooms' => $floorRooms->map(function (Room $r) {
-                    $status = match ($r->status) {
-                        'Penuh' => 'occupied',
-                        'Maintenance' => 'maintenance',
-                        default => 'available',
-                    };
-
-                    return [
-                        'id' => (string) $r->_id,
-                        'code' => $r->room_number,
-                        'status' => $status,
-                        'tenant' => $r->current_tenant_name ?: null,
-                        'price' => 'Rp '.number_format($r->monthlyPrice(), 0, ',', '.').'/bln',
-                        'note' => $r->note ?: 'Dalam perbaikan fasilitas',
-                    ];
-                })->values(),
+                'rooms' => $floorRooms->map($resolveRoomFloorItem)->values(),
             ];
         }
 
@@ -85,18 +111,7 @@ class AdminDashboardController extends Controller
             $floorPlans[] = [
                 'floorBadge' => strtoupper((string) $floorName),
                 'subtitle' => 'Unit Tambahan',
-                'rooms' => $floorRooms->sortBy('room_number')->values()->map(fn (Room $r) => [
-                    'id' => (string) $r->_id,
-                    'code' => $r->room_number,
-                    'status' => match ($r->status) {
-                        'Penuh' => 'occupied',
-                        'Maintenance' => 'maintenance',
-                        default => 'available',
-                    },
-                    'tenant' => $r->current_tenant_name ?: null,
-                    'price' => 'Rp '.number_format($r->monthlyPrice(), 0, ',', '.').'/bln',
-                    'note' => $r->note ?: '',
-                ])->values(),
+                'rooms' => $floorRooms->sortBy('room_number')->values()->map($resolveRoomFloorItem)->values(),
             ];
         }
 
@@ -137,21 +152,26 @@ class AdminDashboardController extends Controller
             default => now()->subMonths(5)->startOfMonth(), // 6m
         };
 
-        $transactions = $allTransactions;
+        $allReports = MaintenanceReport::where('cost', '>', 0)->orderBy('createdAt', 'desc')->get();
+        $reports = $allReports;
+
         if ($request->filled('start_date')) {
             $start = strtotime((string) $request->input('start_date'));
             if ($start) {
                 $transactions = $transactions->filter(fn (Transaction $t) => ($t->paid_at ?? $t->createdAt)?->getTimestamp() >= $start)->values();
+                $reports = $reports->filter(fn (MaintenanceReport $r) => ($r->resolved_at ?? $r->updatedAt ?? $r->createdAt)?->getTimestamp() >= $start)->values();
             }
         } elseif ($request->filled('period')) {
             $startTs = $periodStart->getTimestamp();
             $transactions = $transactions->filter(fn (Transaction $t) => ($t->paid_at ?? $t->createdAt)?->getTimestamp() >= $startTs)->values();
+            $reports = $reports->filter(fn (MaintenanceReport $r) => ($r->resolved_at ?? $r->updatedAt ?? $r->createdAt)?->getTimestamp() >= $startTs)->values();
         }
 
         if ($request->filled('end_date')) {
             $end = strtotime((string) $request->input('end_date').' 23:59:59');
             if ($end) {
                 $transactions = $transactions->filter(fn (Transaction $t) => ($t->paid_at ?? $t->createdAt)?->getTimestamp() <= $end)->values();
+                $reports = $reports->filter(fn (MaintenanceReport $r) => ($r->resolved_at ?? $r->updatedAt ?? $r->createdAt)?->getTimestamp() <= $end)->values();
             }
         }
 
@@ -159,9 +179,9 @@ class AdminDashboardController extends Controller
         $overdue = $transactions->whereIn('status', ['Belum Bayar', 'Menunggu Verifikasi']);
         $totalIncome = (int) $paid->sum('amount');
         $totalPending = (int) $overdue->sum('amount');
-        $totalExpenses = (int) MaintenanceReport::sum('cost');
+        $totalExpenses = (int) $reports->sum('cost');
 
-        // Build chart buckets dynamically based on chart_range
+        // Build chart buckets dynamically based on chart_range (pendapatan, pengeluaran, laba/rugi)
         $chartRange = strtolower((string) $request->input('chart_range', '6m'));
         $allPaid = $allTransactions->where('status', 'Lunas');
         $buckets = [];
@@ -181,7 +201,8 @@ class AdminDashboardController extends Controller
                 $buckets[] = [
                     'key' => $dStart.'-'.$dEnd,
                     'month' => $label,
-                    'amount' => 0,
+                    'income' => 0,
+                    'expense' => 0,
                     'isActive' => $currentDay >= $dStart && $currentDay <= $dEnd,
                     'start_ts' => $monthStart->copy()->day($dStart)->startOfDay()->getTimestamp(),
                     'end_ts' => $monthStart->copy()->day($dEnd)->endOfDay()->getTimestamp(),
@@ -196,7 +217,22 @@ class AdminDashboardController extends Controller
                 $ts = $dt->getTimestamp();
                 foreach ($buckets as &$b) {
                     if ($ts >= $b['start_ts'] && $ts <= $b['end_ts']) {
-                        $b['amount'] += (int) $t->amount;
+                        $b['income'] += (int) $t->amount;
+                        break;
+                    }
+                }
+                unset($b);
+            }
+
+            foreach ($allReports as $r) {
+                $dt = $r->resolved_at ?? $r->updatedAt ?? $r->createdAt;
+                if (! $dt) {
+                    continue;
+                }
+                $ts = $dt->getTimestamp();
+                foreach ($buckets as &$b) {
+                    if ($ts >= $b['start_ts'] && $ts <= $b['end_ts']) {
+                        $b['expense'] += (int) $r->cost;
                         break;
                     }
                 }
@@ -216,7 +252,8 @@ class AdminDashboardController extends Controller
                 $bucketMap[$key] = [
                     'key' => $key,
                     'month' => $i === 0 ? $dt->translatedFormat('M').' (Kini)' : $dt->translatedFormat('M'),
-                    'amount' => 0,
+                    'income' => 0,
+                    'expense' => 0,
                     'isActive' => $i === 0,
                 ];
             }
@@ -228,39 +265,112 @@ class AdminDashboardController extends Controller
                 }
                 $key = $dt->format('Y-m');
                 if (isset($bucketMap[$key])) {
-                    $bucketMap[$key]['amount'] += (int) $t->amount;
+                    $bucketMap[$key]['income'] += (int) $t->amount;
+                }
+            }
+
+            foreach ($allReports as $r) {
+                $dt = $r->resolved_at ?? $r->updatedAt ?? $r->createdAt;
+                if (! $dt) {
+                    continue;
+                }
+                $key = $dt->format('Y-m');
+                if (isset($bucketMap[$key])) {
+                    $bucketMap[$key]['expense'] += (int) $r->cost;
                 }
             }
 
             $buckets = array_values($bucketMap);
         }
 
-        $rawMax = max(0, ...array_column($buckets, 'amount'));
-        $chartMax = $this->niceChartMax($rawMax);
-
-        $chartData = [];
-        foreach ($buckets as $b) {
-            $amount = (int) $b['amount'];
-            $percent = $chartMax > 0 && $amount > 0
-                ? max(4, (int) round(($amount / $chartMax) * 100))
-                : 0;
-            $chartData[] = [
-                'month' => $b['month'],
-                'amount' => $amount,
-                'value' => $this->formatShortRupiah($amount),
-                'full_value' => 'Rp '.number_format($amount, 0, ',', '.'),
-                'percent' => $percent,
-                'isActive' => (bool) $b['isActive'],
+        // Helper membangun series chart dengan skala Y yang rapi
+        $buildSeries = function (array $values) use ($buckets) {
+            $absMax = 0;
+            foreach ($values as $v) {
+                if (abs($v) > $absMax) {
+                    $absMax = abs($v);
+                }
+            }
+            $chartMax = $this->niceChartMax($absMax);
+            $data = [];
+            foreach ($buckets as $idx => $b) {
+                $amount = (int) $values[$idx];
+                $percent = $chartMax > 0 && abs($amount) > 0
+                    ? max(4, (int) round((abs($amount) / $chartMax) * 100))
+                    : 0;
+                $prefix = $amount < 0 ? '-' : '';
+                $data[] = [
+                    'month' => $b['month'],
+                    'amount' => $amount,
+                    'value' => $prefix.$this->formatShortRupiah(abs($amount)),
+                    'full_value' => $prefix.'Rp '.number_format(abs($amount), 0, ',', '.'),
+                    'percent' => $percent,
+                    'isNegative' => $amount < 0,
+                    'isActive' => (bool) $b['isActive'],
+                ];
+            }
+            $ticks = [
+                ['label' => $this->formatShortRupiah($chartMax), 'value' => $chartMax],
+                ['label' => $this->formatShortRupiah((int) round($chartMax * 0.75)), 'value' => (int) round($chartMax * 0.75)],
+                ['label' => $this->formatShortRupiah((int) round($chartMax * 0.5)), 'value' => (int) round($chartMax * 0.5)],
+                ['label' => $this->formatShortRupiah((int) round($chartMax * 0.25)), 'value' => (int) round($chartMax * 0.25)],
+                ['label' => 'Rp 0', 'value' => 0],
             ];
-        }
 
-        $yTicks = [
-            ['label' => $this->formatShortRupiah($chartMax), 'value' => $chartMax],
-            ['label' => $this->formatShortRupiah((int) round($chartMax * 0.75)), 'value' => (int) round($chartMax * 0.75)],
-            ['label' => $this->formatShortRupiah((int) round($chartMax * 0.5)), 'value' => (int) round($chartMax * 0.5)],
-            ['label' => $this->formatShortRupiah((int) round($chartMax * 0.25)), 'value' => (int) round($chartMax * 0.25)],
-            ['label' => 'Rp 0', 'value' => 0],
-        ];
+            return [
+                'data' => $data,
+                'ticks' => $ticks,
+                'max' => $chartMax,
+            ];
+        };
+
+        $incomeSeries = $buildSeries(array_column($buckets, 'income'));
+        $expenseSeries = $buildSeries(array_column($buckets, 'expense'));
+        $profitValues = array_map(fn ($b) => (int) $b['income'] - (int) $b['expense'], $buckets);
+        $profitSeries = $buildSeries($profitValues);
+
+        // Gabungkan mutasi pemasukan (transaksi) dan pengeluaran (biaya teknisi/perbaikan)
+        $incomeMutations = $transactions->map(function (Transaction $t) {
+            $arr = $t->toApiArray();
+            $arr['entry_type'] = 'income';
+            $arr['sort_ts'] = ($t->paid_at ?? $t->createdAt)?->getTimestamp() ?? 0;
+
+            return $arr;
+        });
+
+        $expenseMutations = $reports->map(function (MaintenanceReport $r) {
+            $dt = $r->resolved_at ?? $r->updatedAt ?? $r->createdAt ?? now();
+            $techName = is_array($r->technician_snapshot) ? ($r->technician_snapshot['name'] ?? 'Teknisi') : 'Teknisi';
+            $cost = (int) ($r->cost ?? 0);
+
+            return [
+                'id' => (string) $r->_id,
+                '_id' => (string) $r->_id,
+                'entry_type' => 'expense',
+                'invoice' => $r->ticket_code ?: ('#TK-'.strtoupper(substr((string) $r->_id, -4))),
+                'invoice_number' => $r->ticket_code ?: '',
+                'order_id' => '',
+                'user_name' => $techName,
+                'room_code' => $r->room_code ?? '',
+                'room_title' => $r->location_label ?? ($r->room_code ? 'Unit '.$r->room_code : 'Area Umum'),
+                'description' => 'Biaya Perbaikan: '.($r->title ?? 'Perbaikan Fasilitas'),
+                'amount' => $cost,
+                'amount_formatted' => '-Rp '.number_format($cost, 0, ',', '.'),
+                'payment_method' => 'maintenance',
+                'payment_channel' => 'Biaya Teknisi',
+                'status' => 'Pengeluaran',
+                'ui_status' => 'PENGELUARAN',
+                'date' => $dt->translatedFormat('d M Y'),
+                'full_date' => $dt->translatedFormat('d F Y'),
+                'time' => $dt->setTimezone('Asia/Jakarta')->format('H:i').' WIB',
+                'sort_ts' => $dt->getTimestamp(),
+            ];
+        });
+
+        $mutations = $incomeMutations
+            ->concat($expenseMutations)
+            ->sortByDesc('sort_ts')
+            ->values();
 
         return response()->json([
             'success' => true,
@@ -272,13 +382,20 @@ class AdminDashboardController extends Controller
                     'net_balance' => $totalIncome - $totalExpenses,
                     'paid_count' => $paid->count(),
                     'pending_count' => $overdue->count(),
+                    'expense_count' => $reports->count(),
                     'manual_pending_count' => $transactions->where('payment_method', 'manual')->where('status', 'Menunggu Verifikasi')->count(),
-                    'total_count' => $transactions->count(),
+                    'total_count' => $mutations->count(),
                 ],
-                'chart_data' => $chartData,
-                'chart_ticks' => $yTicks,
-                'chart_max' => $chartMax,
+                'chart_data' => $incomeSeries['data'],
+                'chart_ticks' => $incomeSeries['ticks'],
+                'chart_max' => $incomeSeries['max'],
+                'chart_series' => [
+                    'income' => $incomeSeries,
+                    'expense' => $expenseSeries,
+                    'profit' => $profitSeries,
+                ],
                 'transactions' => $transactions->map(fn (Transaction $t) => $t->toApiArray())->values(),
+                'mutations' => $mutations,
             ],
         ]);
     }
@@ -330,29 +447,80 @@ class AdminDashboardController extends Controller
 
     /**
      * Mengekspor laporan rekap keuangan ke dalam format PDF (Dompdf) atau Excel (PhpSpreadsheet).
+     * Menyertakan mutasi pemasukan (sewa) dan pengeluaran (biaya perbaikan/teknisi) beserta Laba/Rugi.
      */
     public function exportFinance(Request $request): Response
     {
         $format = strtolower((string) $request->input('format', 'xlsx'));
         $transactions = Transaction::orderBy('createdAt', 'desc')->get();
+        $reports = MaintenanceReport::where('cost', '>', 0)->orderBy('createdAt', 'desc')->get();
+
         $paidTotal = (int) $transactions->where('status', 'Lunas')->sum('amount');
-        $expenses = (int) MaintenanceReport::sum('cost');
+        $expenses = (int) $reports->sum('cost');
+        $netProfit = $paidTotal - $expenses;
+        $profitLabel = $netProfit >= 0 ? 'Laba Bersih' : 'Rugi Bersih';
+
+        // Gabungkan mutasi pemasukan dan pengeluaran lalu urutkan terbaru
+        $exportRows = collect();
+        foreach ($transactions as $t) {
+            $dt = $t->paid_at ?? $t->createdAt;
+            $exportRows->push([
+                'type' => 'Pemasukan',
+                'is_expense' => false,
+                'ref' => (string) $t->invoice_number,
+                'order_id' => (string) $t->order_id,
+                'date' => $dt?->setTimezone('Asia/Jakarta')->translatedFormat('d M Y H:i') ?? '-',
+                'date_excel' => $dt?->setTimezone('Asia/Jakarta')->format('Y-m-d H:i') ?? '-',
+                'party' => (string) $t->user_name,
+                'unit' => (string) $t->room_code,
+                'channel' => (string) $t->payment_channel,
+                'status' => (string) $t->status,
+                'amount' => (int) $t->amount,
+                'sort_ts' => $dt?->getTimestamp() ?? 0,
+            ]);
+        }
+
+        foreach ($reports as $r) {
+            $dt = $r->resolved_at ?? $r->updatedAt ?? $r->createdAt;
+            $techName = is_array($r->technician_snapshot) ? ($r->technician_snapshot['name'] ?? 'Teknisi') : 'Teknisi';
+            $exportRows->push([
+                'type' => 'Pengeluaran',
+                'is_expense' => true,
+                'ref' => (string) ($r->ticket_code ?: '#TK'),
+                'order_id' => '-',
+                'date' => $dt?->setTimezone('Asia/Jakarta')->translatedFormat('d M Y H:i') ?? '-',
+                'date_excel' => $dt?->setTimezone('Asia/Jakarta')->format('Y-m-d H:i') ?? '-',
+                'party' => $techName.' ('.($r->title ?? 'Perbaikan').')',
+                'unit' => (string) ($r->room_code ?: 'Umum'),
+                'channel' => 'Biaya Teknisi',
+                'status' => 'Pengeluaran',
+                'amount' => (int) $r->cost,
+                'sort_ts' => $dt?->getTimestamp() ?? 0,
+            ]);
+        }
+
+        $exportRows = $exportRows->sortByDesc('sort_ts')->values();
 
         if ($format === 'pdf') {
             $rowsHtml = '';
-            foreach ($transactions as $t) {
-                $dt = ($t->paid_at ?? $t->createdAt)?->translatedFormat('d M Y H:i') ?? '-';
-                $rowsHtml .= '<tr>'
-                    .'<td>'.htmlspecialchars((string) $t->invoice_number).'</td>'
-                    .'<td>'.htmlspecialchars($dt).'</td>'
-                    .'<td>'.htmlspecialchars((string) $t->user_name).'</td>'
-                    .'<td>'.htmlspecialchars((string) $t->room_code).'</td>'
-                    .'<td>'.htmlspecialchars((string) $t->payment_channel).'</td>'
-                    .'<td>'.htmlspecialchars((string) $t->status).'</td>'
-                    .'<td style="text-align:right">Rp '.number_format((int) $t->amount, 0, ',', '.').'</td>'
+            foreach ($exportRows as $item) {
+                $rowBg = $item['is_expense'] ? '#fff1f2' : '#ecfdf5';
+                $typeColor = $item['is_expense'] ? '#be123c' : '#047857';
+                $amountPrefix = $item['is_expense'] ? '-' : '+';
+                $rowsHtml .= '<tr style="background:'.$rowBg.'">'
+                    .'<td style="color:'.$typeColor.';font-weight:bold">'.htmlspecialchars($item['type']).'</td>'
+                    .'<td>'.htmlspecialchars($item['ref']).'</td>'
+                    .'<td>'.htmlspecialchars($item['date']).'</td>'
+                    .'<td>'.htmlspecialchars($item['party']).'</td>'
+                    .'<td>'.htmlspecialchars($item['unit']).'</td>'
+                    .'<td>'.htmlspecialchars($item['channel']).'</td>'
+                    .'<td>'.htmlspecialchars($item['status']).'</td>'
+                    .'<td style="text-align:right;color:'.$typeColor.';font-weight:bold">'.$amountPrefix.'Rp '.number_format($item['amount'], 0, ',', '.').'</td>'
                     .'</tr>';
             }
 
+            $netColor = $netProfit >= 0 ? '#047857' : '#be123c';
+            $netPrefix = $netProfit < 0 ? '-' : '';
             $html = '<html><head><meta charset="utf-8"><style>'
                 .'body{font-family:DejaVu Sans,sans-serif;font-size:11px;color:#1b1b18;}'
                 .'h1{color:#00685f;margin-bottom:4px;font-size:18px;}'
@@ -365,12 +533,12 @@ class AdminDashboardController extends Controller
                 .'<h1>Laporan Rekap Keuangan — NgeKost-In</h1>'
                 .'<div class="sub">Dicetak pada: '.now()->setTimezone('Asia/Jakarta')->translatedFormat('d F Y H:i').' WIB</div>'
                 .'<div class="summary">'
-                .'<strong>Total Pemasukan (Lunas):</strong> Rp '.number_format($paidTotal, 0, ',', '.')
-                .' &nbsp;|&nbsp; <strong>Biaya Perbaikan:</strong> Rp '.number_format($expenses, 0, ',', '.')
-                .' &nbsp;|&nbsp; <strong>Saldo Bersih:</strong> Rp '.number_format($paidTotal - $expenses, 0, ',', '.')
+                .'<strong>Total Pemasukan (Lunas):</strong> <span style="color:#047857">Rp '.number_format($paidTotal, 0, ',', '.').'</span>'
+                .' &nbsp;|&nbsp; <strong>Total Pengeluaran (Biaya Perbaikan):</strong> <span style="color:#be123c">Rp '.number_format($expenses, 0, ',', '.').'</span>'
+                .' &nbsp;|&nbsp; <strong>'.$profitLabel.':</strong> <span style="color:'.$netColor.'">'.$netPrefix.'Rp '.number_format(abs($netProfit), 0, ',', '.').'</span>'
                 .'</div>'
                 .'<table><thead><tr>'
-                .'<th>Invoice</th><th>Tanggal</th><th>Penghuni</th><th>Unit</th><th>Metode</th><th>Status</th><th style="text-align:right">Nominal</th>'
+                .'<th>Jenis</th><th>Ref / Invoice</th><th>Tanggal</th><th>Penghuni / Teknisi</th><th>Unit</th><th>Metode</th><th>Status</th><th style="text-align:right">Nominal</th>'
                 .'</tr></thead><tbody>'.$rowsHtml.'</tbody></table></body></html>';
 
             $options = new Options;
@@ -394,12 +562,13 @@ class AdminDashboardController extends Controller
         $sheet->setTitle('Rekap Keuangan');
 
         $sheet->setCellValue('A1', 'LAPORAN REKAP KEUANGAN NGEKOST-IN');
-        $sheet->mergeCells('A1:G1');
+        $sheet->mergeCells('A1:I1');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
-        $sheet->setCellValue('A2', 'Total Pemasukan (Lunas): Rp '.number_format($paidTotal, 0, ',', '.').' | Biaya Perbaikan: Rp '.number_format($expenses, 0, ',', '.').' | Saldo Bersih: Rp '.number_format($paidTotal - $expenses, 0, ',', '.'));
-        $sheet->mergeCells('A2:G2');
+        $netPrefix = $netProfit < 0 ? '-' : '';
+        $sheet->setCellValue('A2', 'Total Pemasukan (Lunas): Rp '.number_format($paidTotal, 0, ',', '.').' | Total Pengeluaran (Perbaikan): Rp '.number_format($expenses, 0, ',', '.').' | '.$profitLabel.': '.$netPrefix.'Rp '.number_format(abs($netProfit), 0, ',', '.'));
+        $sheet->mergeCells('A2:I2');
 
-        $headers = ['Invoice / ID', 'Order ID Midtrans', 'Tanggal', 'Penghuni', 'Unit Kamar', 'Metode Pembayaran', 'Status', 'Nominal (Rp)'];
+        $headers = ['Jenis', 'Ref / Invoice', 'Order ID Midtrans', 'Tanggal', 'Penghuni / Teknisi', 'Unit Kamar', 'Metode Pembayaran', 'Status', 'Nominal (Rp)'];
         foreach ($headers as $idx => $h) {
             $col = chr(65 + $idx);
             $sheet->setCellValue($col.'4', $h);
@@ -410,16 +579,19 @@ class AdminDashboardController extends Controller
         }
 
         $row = 5;
-        foreach ($transactions as $t) {
-            $dt = ($t->paid_at ?? $t->createdAt)?->setTimezone('Asia/Jakarta')->format('Y-m-d H:i') ?? '-';
-            $sheet->setCellValue('A'.$row, (string) $t->invoice_number);
-            $sheet->setCellValue('B'.$row, (string) $t->order_id);
-            $sheet->setCellValue('C'.$row, $dt);
-            $sheet->setCellValue('D'.$row, (string) $t->user_name);
-            $sheet->setCellValue('E'.$row, (string) $t->room_code);
-            $sheet->setCellValue('F'.$row, (string) $t->payment_channel);
-            $sheet->setCellValue('G'.$row, (string) $t->status);
-            $sheet->setCellValue('H'.$row, (int) $t->amount);
+        foreach ($exportRows as $item) {
+            $sheet->setCellValue('A'.$row, $item['type']);
+            $sheet->setCellValue('B'.$row, $item['ref']);
+            $sheet->setCellValue('C'.$row, $item['order_id']);
+            $sheet->setCellValue('D'.$row, $item['date_excel']);
+            $sheet->setCellValue('E'.$row, $item['party']);
+            $sheet->setCellValue('F'.$row, $item['unit']);
+            $sheet->setCellValue('G'.$row, $item['channel']);
+            $sheet->setCellValue('H'.$row, $item['status']);
+            $sheet->setCellValue('I'.$row, $item['is_expense'] ? -$item['amount'] : $item['amount']);
+
+            $bgColor = $item['is_expense'] ? 'FFFFF1F2' : 'FFECFDF5';
+            $sheet->getStyle('A'.$row.':I'.$row)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB($bgColor);
             $row++;
         }
 

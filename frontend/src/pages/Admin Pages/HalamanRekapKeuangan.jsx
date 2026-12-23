@@ -373,9 +373,10 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
   // STATE
   // ============================================================================
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all"); // "all" | "Lunas" | "overdue"
+  const [statusFilter, setStatusFilter] = useState("all"); // "all" | "Lunas" | "overdue" | "expense"
   const [activePeriod, setActivePeriod] = useState("6 Bulan");
   const [activeChartRange, setActiveChartRange] = useState("6 Bulan");
+  const [activeChartType, setActiveChartType] = useState("income"); // "income" | "expense" | "profit"
   const [activePage, setActivePage] = useState(1);
 
   // State modal
@@ -393,6 +394,7 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
   }
 
   const [transactionsList, setTransactionsList] = useState([]);
+  const [chartSeriesState, setChartSeriesState] = useState(null);
   const [chartDataState, setChartDataState] = useState([]);
   const [chartTicksState, setChartTicksState] = useState([]);
   const [recapSummary, setRecapSummary] = useState(null);
@@ -404,26 +406,43 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
         chart_range: CHART_RANGE_PARAM_MAP[rangeLabel] || "6m",
       });
       if (res.data?.summary) setRecapSummary(res.data.summary);
+      if (res.data?.chart_series) setChartSeriesState(res.data.chart_series);
       if (Array.isArray(res.data?.chart_data)) setChartDataState(res.data.chart_data);
       if (Array.isArray(res.data?.chart_ticks)) setChartTicksState(res.data.chart_ticks);
-      if (Array.isArray(res.data?.transactions)) {
-        setTransactionsList(
-          res.data.transactions.map((t) => ({
-            id: t.id,
-            invoice: t.invoice_number || t.order_id,
-            date: `${t.date}, ${t.time}`,
-            name: t.user_name || "Penghuni",
-            initials: (t.user_name || "P").slice(0, 2).toUpperCase(),
-            unit: `Kamar ${t.room_code || "-"}`,
-            unitShort: `Kamar ${t.room_code || "-"}`,
-            amount: t.amount_formatted || `Rp ${Number(t.amount || 0).toLocaleString("id-ID")}`,
-            bank: t.payment_channel || (t.payment_method === "manual" ? "Transfer Manual" : "Midtrans Snap"),
-            type: t.status === "Menunggu Verifikasi" && t.payment_method === "manual" ? "manual" : "auto",
-            status: t.status,
-            proofUrl: t.payment_proof_url,
-          }))
-        );
-      }
+      const sourceList = Array.isArray(res.data?.mutations)
+        ? res.data.mutations
+        : Array.isArray(res.data?.transactions)
+        ? res.data.transactions
+        : [];
+      setTransactionsList(
+        sourceList.map((t) => ({
+          id: t.id,
+          entryType: t.entry_type || "income",
+          invoice: t.invoice_number || t.invoice || t.order_id,
+          date: `${t.date}, ${t.time}`,
+          name: t.user_name || (t.entry_type === "expense" ? "Teknisi" : "Penghuni"),
+          initials: (t.user_name || (t.entry_type === "expense" ? "TK" : "P"))
+            .slice(0, 2)
+            .toUpperCase(),
+          unit: t.room_code ? `Kamar ${t.room_code}` : t.room_title || "Area Umum",
+          unitShort: t.room_code ? `Kamar ${t.room_code}` : t.room_title || "Area Umum",
+          description: t.description || "",
+          amount:
+            t.amount_formatted ||
+            `Rp ${Number(t.amount || 0).toLocaleString("id-ID")}`,
+          bank:
+            t.payment_channel ||
+            (t.payment_method === "manual" ? "Transfer Manual" : "Midtrans Snap"),
+          type:
+            t.entry_type === "expense"
+              ? "expense"
+              : t.status === "Menunggu Verifikasi" && t.payment_method === "manual"
+              ? "manual"
+              : "auto",
+          status: t.status,
+          proofUrl: t.payment_proof_url,
+        }))
+      );
     } catch (err) {
       showToast(err.message || "Gagal memuat rekap keuangan.");
     }
@@ -449,9 +468,11 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
     const matchStatus =
       statusFilter === "all"
         ? true
-        : statusFilter === "Lunas"
-          ? trx.status === "Lunas"
-          : trx.status !== "Lunas";
+        : statusFilter === "expense"
+          ? trx.entryType === "expense"
+          : statusFilter === "Lunas"
+            ? trx.entryType !== "expense" && trx.status === "Lunas"
+            : trx.entryType !== "expense" && trx.status !== "Lunas";
     return matchSearch && matchStatus;
   });
   const totalPages = Math.max(
@@ -518,10 +539,20 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
             { label: "Rp 0", value: 0 },
           ];
 
-    if (chartDataState.length === 0) {
+    const activeSeries = chartSeriesState?.[activeChartType] || {
+      data: chartDataState,
+      ticks: ticks,
+    };
+    const seriesData = activeSeries.data || [];
+    const seriesTicks =
+      activeSeries.ticks && activeSeries.ticks.length > 0
+        ? activeSeries.ticks
+        : ticks;
+
+    if (seriesData.length === 0) {
       return (
         <div className="w-full h-full flex items-center justify-center text-sm text-on-surface-variant">
-          Belum ada data pemasukan pada rentang waktu ini.
+          Belum ada data keuangan pada rentang waktu ini.
         </div>
       );
     }
@@ -530,7 +561,7 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
       <div className="relative w-full h-full flex gap-3 select-none pt-6 pb-8">
         {/* Label Sumbu Y */}
         <div className="flex flex-col justify-between items-end pr-2 text-[11px] font-medium text-outline shrink-0 w-16">
-          {ticks.map((tick) => (
+          {seriesTicks.map((tick) => (
             <span key={tick.value} className="leading-none">
               {tick.label}
             </span>
@@ -541,11 +572,11 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
         <div className="relative flex-1 flex flex-col">
           {/* Garis Grid Horizontal */}
           <div className="absolute inset-0 flex flex-col justify-between pointer-events-none">
-            {ticks.map((tick, idx) => (
+            {seriesTicks.map((tick, idx) => (
               <div
                 key={tick.value}
                 className={`w-full border-t ${
-                  idx === ticks.length - 1
+                  idx === seriesTicks.length - 1
                     ? "border-surface-container-highest"
                     : "border-dashed border-surface-container-high"
                 }`}
@@ -555,13 +586,17 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
 
           {/* Bar Columns */}
           <div className="relative z-10 flex-1 flex items-end justify-around gap-2 sm:gap-4 px-1">
-            {chartDataState.map((bar) => {
+            {seriesData.map((bar) => {
               const displayValue =
                 bar.value || formatShortRupiah(bar.amount || 0);
               const fullValue =
                 bar.full_value ||
                 `Rp ${Number(bar.amount || 0).toLocaleString("id-ID")}`;
               const heightPct = Math.max(0, Math.min(100, bar.percent ?? 0));
+              const isExpenseStyle =
+                activeChartType === "expense" ||
+                (activeChartType === "profit" && bar.isNegative);
+              const hasValue = Number(bar.amount || 0) !== 0;
 
               return (
                 <div
@@ -573,7 +608,11 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                   <span
                     className={`mb-1.5 text-[10px] sm:text-[11px] whitespace-nowrap font-semibold transition-transform group-hover:-translate-y-0.5 ${
                       bar.isActive
-                        ? "bg-[#00685f] text-white px-2 py-0.5 rounded-md shadow-sm"
+                        ? isExpenseStyle
+                          ? "bg-rose-600 text-white px-2 py-0.5 rounded-md shadow-sm"
+                          : "bg-[#00685f] text-white px-2 py-0.5 rounded-md shadow-sm"
+                        : isExpenseStyle
+                        ? "text-rose-700"
                         : "text-on-surface-variant"
                     }`}
                   >
@@ -583,14 +622,18 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                   {/* Batang grafik */}
                   <div
                     className={`w-full max-w-[48px] rounded-t-lg transition-all duration-500 ${
-                      bar.amount > 0
-                        ? bar.isActive
+                      hasValue
+                        ? isExpenseStyle
+                          ? bar.isActive
+                            ? "bg-gradient-to-t from-rose-700 to-rose-400 shadow-md shadow-rose-500/25"
+                            : "bg-gradient-to-t from-rose-600/80 to-rose-400/85 group-hover:from-rose-700 group-hover:to-rose-400"
+                          : bar.isActive
                           ? "bg-gradient-to-t from-[#00685f] to-[#009c8d] shadow-md shadow-[#00685f]/25"
                           : "bg-gradient-to-t from-[#00685f]/75 to-[#008378]/85 group-hover:from-[#00685f] group-hover:to-[#009c8d]"
                         : "bg-surface-container-high/70 h-[3px]"
                     }`}
                     style={
-                      bar.amount > 0
+                      hasValue
                         ? { height: `${Math.max(4, heightPct)}%` }
                         : { height: "3px" }
                     }
@@ -701,9 +744,9 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
           </div>
 
           {/* ================================================================
-              KPI CARDS: TOTAL PENDAPATAN & PEMBAYARAN TERTUNGGAK
+              KPI CARDS: PENDAPATAN, PENGELUARAN, LABA/RUGI, TERTUNGGAK
               ================================================================ */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-space-lg w-full">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-space-lg w-full">
             {/* Card 1: Total Pendapatan */}
             <div className="p-space-lg bg-surface-container-lowest rounded-xl shadow-sm flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-all">
               <div className="absolute -right-3 -top-3 w-24 h-24 bg-secondary-container/50 rounded-full blur-xl group-hover:scale-125 transition-transform pointer-events-none" />
@@ -717,7 +760,7 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                   </div>
                 </div>
                 <div className="mt-3 flex items-baseline gap-2">
-                  <span className="font-headline-lg text-headline-lg text-on-surface">
+                  <span className="font-headline-md text-headline-md font-bold text-emerald-700">
                     Rp {Number(recapSummary?.total_income ?? 0).toLocaleString("id-ID")}
                   </span>
                 </div>
@@ -728,7 +771,70 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
               </div>
             </div>
 
-            {/* Card 2: Pembayaran Tertunggak */}
+            {/* Card 2: Total Pengeluaran (Biaya Perbaikan) */}
+            <div className="p-space-lg bg-surface-container-lowest rounded-xl shadow-sm flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-all">
+              <div className="absolute -right-3 -top-3 w-24 h-24 bg-rose-100 rounded-full blur-xl pointer-events-none" />
+              <div className="relative z-10">
+                <div className="flex items-center justify-between">
+                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                    Total Pengeluaran
+                  </span>
+                  <div className="w-8 h-8 rounded-lg bg-rose-100 flex items-center justify-center text-rose-700">
+                    <Icon className="text-[18px]">trending_down</Icon>
+                  </div>
+                </div>
+                <div className="mt-3 flex items-baseline gap-2">
+                  <span className="font-headline-md text-headline-md font-bold text-rose-700">
+                    Rp {Number(recapSummary?.total_expenses ?? 0).toLocaleString("id-ID")}
+                  </span>
+                </div>
+              </div>
+              <div className="mt-4 pt-3 flex items-center gap-2 text-rose-700 font-label-sm text-label-sm relative z-10">
+                <Icon className="text-[16px]">build</Icon>
+                <span>Total biaya perbaikan teknisi</span>
+              </div>
+            </div>
+
+            {/* Card 3: Total Laba / Rugi */}
+            <div className="p-space-lg bg-surface-container-lowest rounded-xl shadow-sm flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-all">
+              <div className="absolute -right-3 -top-3 w-24 h-24 bg-primary/10 rounded-full blur-xl pointer-events-none" />
+              <div className="relative z-10">
+                <div className="flex items-center justify-between">
+                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                    Total Laba / Rugi
+                  </span>
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                      Number(recapSummary?.net_balance ?? 0) >= 0
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-rose-100 text-rose-700"
+                    }`}
+                  >
+                    <Icon className="text-[18px]">account_balance</Icon>
+                  </div>
+                </div>
+                <div className="mt-3 flex items-baseline gap-2">
+                  <span
+                    className={`font-headline-md text-headline-md font-bold ${
+                      Number(recapSummary?.net_balance ?? 0) >= 0
+                        ? "text-emerald-700"
+                        : "text-rose-700"
+                    }`}
+                  >
+                    {Number(recapSummary?.net_balance ?? 0) < 0 ? "-" : ""}Rp{" "}
+                    {Math.abs(Number(recapSummary?.net_balance ?? 0)).toLocaleString("id-ID")}
+                  </span>
+                </div>
+              </div>
+              <div className="mt-4 pt-3 flex items-center gap-2 text-on-surface-variant font-label-sm text-label-sm relative z-10">
+                <Icon className="text-[16px]">calculate</Icon>
+                <span>
+                  {Number(recapSummary?.net_balance ?? 0) >= 0 ? "Laba Bersih" : "Rugi Bersih"}
+                </span>
+              </div>
+            </div>
+
+            {/* Card 4: Pembayaran Tertunggak */}
             <div className="p-space-lg bg-surface-container-lowest rounded-xl shadow-sm flex flex-col justify-between relative overflow-hidden group hover:shadow-md transition-all">
               <div className="absolute -right-3 -top-3 w-24 h-24 bg-surface-container-high rounded-full blur-xl pointer-events-none" />
               <div className="relative z-10">
@@ -741,7 +847,7 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                   </div>
                 </div>
                 <div className="mt-3 flex items-baseline gap-2">
-                  <span className="font-headline-lg text-headline-lg text-error">
+                  <span className="font-headline-md text-headline-md font-bold text-error">
                     Rp {Number(recapSummary?.total_pending ?? 0).toLocaleString("id-ID")}
                   </span>
                 </div>
@@ -769,36 +875,69 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
           </div>
 
           {/* ================================================================
-              GRAFIK TREN ARUS KAS 6 BULAN
+              GRAFIK TREN ARUS KAS: PENDAPATAN, PENGELUARAN, LABA/RUGI
               ================================================================ */}
           <div className="p-space-xl bg-surface-container-lowest rounded-xl shadow-sm flex flex-col w-full">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
               <div>
                 <h2 className="font-headline-sm text-headline-sm text-on-surface">
-                  Tren Arus Kas &amp; Pemasukan
+                  {activeChartType === "income"
+                    ? "Grafik Pendapatan Sewa"
+                    : activeChartType === "expense"
+                    ? "Grafik Pengeluaran (Biaya Perbaikan)"
+                    : "Grafik Laba / Rugi Bersih"}
                 </h2>
                 <p className="font-body-sm text-body-sm text-on-surface-variant">
-                  Grafik pendapatan bruto kost per bulan dari sewa kamar dan
-                  fasilitas tambahan.
+                  {activeChartType === "income"
+                    ? "Pendapatan bruto kost per periode dari sewa kamar."
+                    : activeChartType === "expense"
+                    ? "Total biaya perbaikan & teknisi yang dicatat pada setiap periode."
+                    : "Selisih antara pendapatan sewa dan biaya perbaikan (laba/rugi)."}
                 </p>
               </div>
 
-              {/* Toggle Rentang Grafik */}
-              <div className="bg-surface-container-low p-1 rounded-xl flex items-center gap-1 border border-surface-container-highest shrink-0">
-                {CHART_RANGES.map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setActiveChartRange(r)}
-                    className={`px-3 py-1.5 rounded-lg font-label-sm text-label-sm transition-all ${
-                      activeChartRange === r
-                        ? "bg-primary text-on-primary font-semibold shadow-sm"
-                        : "text-on-surface-variant hover:text-on-surface"
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {/* Toggle Jenis Grafik (3 jenis) */}
+                <div className="bg-surface-container-low p-1 rounded-xl flex items-center gap-1 border border-surface-container-highest">
+                  {[
+                    { key: "income", label: "Pendapatan" },
+                    { key: "expense", label: "Pengeluaran" },
+                    { key: "profit", label: "Laba/Rugi" },
+                  ].map((type) => (
+                    <button
+                      key={type.key}
+                      type="button"
+                      onClick={() => setActiveChartType(type.key)}
+                      className={`px-3 py-1.5 rounded-lg font-label-sm text-label-sm transition-all ${
+                        activeChartType === type.key
+                          ? type.key === "expense"
+                            ? "bg-rose-600 text-white font-semibold shadow-sm"
+                            : "bg-primary text-on-primary font-semibold shadow-sm"
+                          : "text-on-surface-variant hover:text-on-surface"
+                      }`}
+                    >
+                      {type.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Toggle Rentang Grafik */}
+                <div className="bg-surface-container-low p-1 rounded-xl flex items-center gap-1 border border-surface-container-highest">
+                  {CHART_RANGES.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setActiveChartRange(r)}
+                      className={`px-3 py-1.5 rounded-lg font-label-sm text-label-sm transition-all ${
+                        activeChartRange === r
+                          ? "bg-primary text-on-primary font-semibold shadow-sm"
+                          : "text-on-surface-variant hover:text-on-surface"
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -807,7 +946,7 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
           </div>
 
           {/* ================================================================
-              TABEL MUTASI PEMBAYARAN MASUK
+              TABEL MUTASI KEUANGAN (PEMASUKAN & PENGELUARAN TEKNISI)
               ================================================================ */}
           <div
             id="tabel-mutasi-keuangan"
@@ -821,11 +960,10 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                 </div>
                 <div>
                   <h2 className="font-headline-sm text-headline-sm text-on-surface">
-                    Daftar Mutasi Pembayaran Masuk
+                    Daftar Mutasi Keuangan (Masuk &amp; Keluar)
                   </h2>
                   <p className="font-body-sm text-body-sm text-on-surface-variant">
-                    Log otomatis dari payment gateway &amp; unggahan bukti
-                    manual penghuni kost.
+                    Baris hijau untuk pembayaran masuk, baris merah untuk biaya teknisi/perbaikan.
                   </p>
                 </div>
               </div>
@@ -837,6 +975,7 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                     { key: "all", label: "Semua" },
                     { key: "Lunas", label: "Lunas" },
                     { key: "overdue", label: "Tertunggak" },
+                    { key: "expense", label: "Pengeluaran" },
                   ].map((opt) => (
                     <button
                       key={opt.key}
@@ -847,8 +986,8 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                       }}
                       className={`px-3 py-1.5 rounded-lg font-label-sm text-label-sm transition-all ${
                         statusFilter === opt.key
-                          ? opt.key === "overdue"
-                            ? "bg-error text-on-error shadow-sm"
+                          ? opt.key === "overdue" || opt.key === "expense"
+                            ? "bg-rose-600 text-white shadow-sm"
                             : "bg-primary text-on-primary shadow-sm"
                           : "text-on-surface-variant hover:text-on-surface"
                       }`}
@@ -900,94 +1039,132 @@ export default function HalamanRekapKeuangan({ onNavigate }) {
                       );
                     }
 
-                    return paginatedTransactions.map((trx, idx) => (
-                      <tr
-                        key={trx.id}
-                        className={`hover:bg-surface-container-low/70 transition-colors ${
-                          idx % 2 === 1 ? "bg-surface-container-low/30" : ""
-                        }`}
-                      >
-                        {/* ID Transaksi */}
-                        <td className="py-4 px-space-lg font-label-md text-label-md text-primary font-mono">
-                          {trx.invoice || trx.id}
-                        </td>
+                    return paginatedTransactions.map((trx) => {
+                      const isExpense = trx.entryType === "expense";
+                      return (
+                        <tr
+                          key={`${trx.entryType}-${trx.id}`}
+                          className={`transition-colors ${
+                            isExpense
+                              ? "bg-rose-50/70 hover:bg-rose-100/70"
+                              : "bg-emerald-50/50 hover:bg-emerald-100/50"
+                          }`}
+                        >
+                          {/* ID Transaksi */}
+                          <td
+                            className={`py-4 px-space-lg font-label-md text-label-md font-mono font-semibold ${
+                              isExpense ? "text-rose-700" : "text-primary"
+                            }`}
+                          >
+                            {trx.invoice || trx.id}
+                          </td>
 
-                        {/* Tanggal */}
-                        <td className="py-4 px-space-md font-body-sm text-body-sm text-on-surface-variant whitespace-nowrap">
-                          {trx.date}
-                        </td>
+                          {/* Tanggal */}
+                          <td className="py-4 px-space-md font-body-sm text-body-sm text-on-surface-variant whitespace-nowrap">
+                            {trx.date}
+                          </td>
 
-                        {/* Penghuni */}
-                        <td className="py-4 px-space-md">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full bg-surface-container text-on-surface flex items-center justify-center font-bold text-xs shrink-0">
-                              {trx.initials}
-                            </div>
-                            <p className="font-label-md text-label-md text-on-surface leading-tight">
-                              {trx.name}
-                            </p>
-                          </div>
-                        </td>
-
-                        {/* Unit Kamar */}
-                        <td className="py-4 px-space-md">
-                          <span className="font-label-sm text-label-sm text-on-surface-variant bg-surface-container px-2.5 py-1 rounded-lg inline-block whitespace-nowrap">
-                            {trx.unit}
-                          </span>
-                        </td>
-
-                        {/* Status Pembayaran */}
-                        <td className="py-4 px-space-md whitespace-nowrap">
-                          {trx.status === "Lunas" ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-label-sm text-label-sm font-bold">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                              Lunas
-                            </span>
-                          ) : trx.status === "Menunggu Verifikasi" ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 font-label-sm text-label-sm font-bold">
-                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                              Menunggu Verifikasi
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-error-container text-error font-label-sm text-label-sm font-bold">
-                              <span className="w-1.5 h-1.5 rounded-full bg-error" />
-                              {trx.status || "Belum Bayar"}
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Nominal */}
-                        <td className="py-4 px-space-md text-right font-label-md text-label-md font-mono text-on-surface whitespace-nowrap">
-                          {trx.amount}
-                        </td>
-
-                        {/* Tindakan */}
-                        <td className="py-4 px-space-md">
-                          <div className="flex items-center justify-center gap-1">
-                            {/* Tombol Lihat Detail / Kuitansi */}
-                            <button
-                              type="button"
-                              title="Lihat Detail Transaksi"
-                              onClick={() => setModalKuitansi(trx)}
-                              className="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-primary transition-all"
-                            >
-                              <Icon className="text-[18px]">receipt</Icon>
-                            </button>
-
-                            {/* Tombol Verifikasi (untuk transaksi belum lunas / menunggu) */}
-                            {trx.status !== "Lunas" && (
-                              <button
-                                type="button"
-                                title="Verifikasi Pembayaran"
-                                onClick={() => setModalVerifikasi(trx)}
-                                className="p-2 rounded-lg text-on-surface-variant hover:bg-secondary-container/50 hover:text-secondary transition-all"
+                          {/* Penghuni / Teknisi */}
+                          <td className="py-4 px-space-md">
+                            <div className="flex items-center gap-3">
+                              <div
+                                className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
+                                  isExpense
+                                    ? "bg-rose-200 text-rose-800"
+                                    : "bg-emerald-200 text-emerald-800"
+                                }`}
                               >
-                                <Icon className="text-[18px]">verified_user</Icon>
-                              </button>
+                                {trx.initials}
+                              </div>
+                              <div>
+                                <p className="font-label-md text-label-md text-on-surface leading-tight">
+                                  {trx.name}
+                                </p>
+                                {isExpense && trx.description && (
+                                  <p className="text-[11px] text-rose-700/80 leading-tight mt-0.5">
+                                    {trx.description}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Unit Kamar */}
+                          <td className="py-4 px-space-md">
+                            <span className="font-label-sm text-label-sm text-on-surface-variant bg-white/80 px-2.5 py-1 rounded-lg inline-block whitespace-nowrap border border-outline-variant/20">
+                              {trx.unit}
+                            </span>
+                          </td>
+
+                          {/* Status Pembayaran */}
+                          <td className="py-4 px-space-md whitespace-nowrap">
+                            {isExpense ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 font-label-sm text-label-sm font-bold">
+                                <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
+                                Biaya Teknisi
+                              </span>
+                            ) : trx.status === "Lunas" ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-label-sm text-label-sm font-bold">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                                Lunas
+                              </span>
+                            ) : trx.status === "Menunggu Verifikasi" ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 font-label-sm text-label-sm font-bold">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                Menunggu Verifikasi
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-error-container text-error font-label-sm text-label-sm font-bold">
+                                <span className="w-1.5 h-1.5 rounded-full bg-error" />
+                                {trx.status || "Belum Bayar"}
+                              </span>
                             )}
-                          </div>
-                        </td>
-                      </tr>
+                          </td>
+
+                          {/* Nominal */}
+                          <td
+                            className={`py-4 px-space-md text-right font-label-md text-label-md font-mono font-bold whitespace-nowrap ${
+                              isExpense ? "text-rose-700" : "text-emerald-700"
+                            }`}
+                          >
+                            {isExpense ? trx.amount : `+${trx.amount}`}
+                          </td>
+
+                          {/* Tindakan */}
+                          <td className="py-4 px-space-md">
+                            <div className="flex items-center justify-center gap-1">
+                              {!isExpense ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    title="Lihat Detail Transaksi"
+                                    onClick={() => setModalKuitansi(trx)}
+                                    className="p-2 rounded-lg text-on-surface-variant hover:bg-white hover:text-primary transition-all"
+                                  >
+                                    <Icon className="text-[18px]">receipt</Icon>
+                                  </button>
+
+                                  {trx.status !== "Lunas" && (
+                                    <button
+                                      type="button"
+                                      title="Verifikasi Pembayaran"
+                                      onClick={() => setModalVerifikasi(trx)}
+                                      className="p-2 rounded-lg text-on-surface-variant hover:bg-secondary-container/50 hover:text-secondary transition-all"
+                                    >
+                                      <Icon className="text-[18px]">verified_user</Icon>
+                                    </button>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-[11px] font-semibold text-rose-700/70">
+                                  Keluar
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    });
                     ));
                   })()}
                 </tbody>

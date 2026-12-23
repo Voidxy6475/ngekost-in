@@ -601,6 +601,10 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
   const [assigningTicket, setAssigningTicket] = useState(null);
   const [showAddTechnicianModal, setShowAddTechnicianModal] = useState(false);
 
+  // State input biaya perbaikan per tiket (saat teknisi sudah ditugaskan)
+  const [costDrafts, setCostDrafts] = useState({});
+  const [savingCostId, setSavingCostId] = useState(null);
+
   const [toast, setToast] = useState("");
   const toastTimerRef = useRef(null);
 
@@ -717,6 +721,34 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
       completed,
     };
   }, [tickets]);
+
+  // Menyimpan biaya perbaikan tiket teknisi ke backend MongoDB
+  async function handleSaveCost(ticket) {
+    const raw = costDrafts[ticket.id];
+    const parsed = Math.max(0, parseInt(String(raw ?? ticket.cost ?? 0).replace(/\D+/g, ""), 10) || 0);
+    const dbId = ticket?.dbId || ticket.id;
+    setSavingCostId(ticket.id);
+    try {
+      await api.updateMaintenance(dbId, { cost: parsed });
+      setTickets((prev) =>
+        prev.map((item) =>
+          item.id === ticket.id ? { ...item, cost: parsed } : item
+        )
+      );
+      setCostDrafts((prev) => {
+        const next = { ...prev };
+        delete next[ticket.id];
+        return next;
+      });
+      showToast(
+        `Biaya perbaikan ${ticket.id} disimpan: Rp ${parsed.toLocaleString("id-ID")}.`
+      );
+    } catch (err) {
+      showToast(err.message || "Gagal menyimpan biaya perbaikan.");
+    } finally {
+      setSavingCostId(null);
+    }
+  }
 
   // Mengubah status pengerjaan langsung di MongoDB
   async function handleStatusChange(ticketId, nextStatus) {
@@ -1045,22 +1077,62 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
                           )}
                         </td>
 
-                        {/* Kolom 5: Teknisi Ditugaskan */}
+                        {/* Kolom 5: Teknisi Ditugaskan & Input Biaya Perbaikan */}
                         <td className="py-3.5 px-4 align-top">
                           {ticket.technician ? (
-                            <div className="flex items-center gap-2">
-                              <div
-                                className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${ticket.technician.avatarClass}`}
-                              >
-                                {ticket.technician.initials}
+                            <div className="flex flex-col gap-2">
+                              <div className="flex items-center gap-2">
+                                <div
+                                  className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${ticket.technician.avatarClass}`}
+                                >
+                                  {ticket.technician.initials}
+                                </div>
+                                <div className="flex flex-col min-w-0">
+                                  <span className="font-label-md text-label-md text-on-surface truncate">
+                                    {ticket.technician.name}
+                                  </span>
+                                  <span className="font-body-sm text-body-sm text-on-surface-variant truncate">
+                                    {ticket.technician.specialty}
+                                  </span>
+                                </div>
                               </div>
-                              <div className="flex flex-col min-w-0">
-                                <span className="font-label-md text-label-md text-on-surface truncate">
-                                  {ticket.technician.name}
-                                </span>
-                                <span className="font-body-sm text-body-sm text-on-surface-variant truncate">
-                                  {ticket.technician.specialty}
-                                </span>
+
+                              {/* Form Input Biaya Teknisi (muncul setelah teknisi ditugaskan) */}
+                              <div className="flex items-center gap-1.5">
+                                <div className="relative flex items-center flex-1 min-w-[120px]">
+                                  <span className="absolute left-2 text-[11px] font-semibold text-on-surface-variant">
+                                    Rp
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1000"
+                                    aria-label={`Biaya perbaikan ${ticket.id}`}
+                                    placeholder="Biaya"
+                                    value={
+                                      costDrafts[ticket.id] !== undefined
+                                        ? costDrafts[ticket.id]
+                                        : ticket.cost > 0
+                                        ? String(ticket.cost)
+                                        : ""
+                                    }
+                                    onChange={(e) =>
+                                      setCostDrafts((prev) => ({
+                                        ...prev,
+                                        [ticket.id]: e.target.value,
+                                      }))
+                                    }
+                                    className="w-full h-8 pl-7 pr-2 rounded-lg border border-outline-variant/50 bg-surface-container-lowest text-xs font-semibold text-on-surface focus:outline-none focus:border-primary"
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={savingCostId === ticket.id}
+                                  onClick={() => handleSaveCost(ticket)}
+                                  className="h-8 px-2.5 rounded-lg bg-secondary text-on-secondary hover:bg-primary text-[11px] font-bold transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
+                                >
+                                  {savingCostId === ticket.id ? "..." : "Simpan"}
+                                </button>
                               </div>
                             </div>
                           ) : (
