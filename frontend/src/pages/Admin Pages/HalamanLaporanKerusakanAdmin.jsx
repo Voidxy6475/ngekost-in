@@ -833,7 +833,7 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
       <div className="flex flex-col w-full">
         <div className="p-space-md lg:p-space-xl flex flex-col gap-space-xl max-w-[1600px] mx-auto w-full pb-space-xl">
           {/* ================================================================
-              HEADER HALAMAN & TOMBOL CETAK LAPORAN
+              HEADER HALAMAN
               ================================================================ */}
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-space-lg">
             <div className="flex flex-col gap-1 max-w-2xl">
@@ -845,22 +845,6 @@ export default function HalamanLaporanKerusakanAdmin({ onNavigate }) {
                 teknisi gedung, verifikasi suku cadang, dan audit notifikasi
                 WhatsApp penghuni.
               </p>
-            </div>
-
-            <div className="flex items-center flex-wrap gap-space-sm shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  window.print();
-                  showToast("Menyiapkan dokumen laporan pemeliharaan untuk dicetak.");
-                }}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface shadow-sm hover:bg-surface-container-high transition-all font-label-lg text-label-lg cursor-pointer"
-              >
-                <Icon className="text-[20px] text-on-surface-variant">
-                  print
-                </Icon>
-                <span>Cetak Laporan Pemeliharaan</span>
-              </button>
             </div>
           </div>
 
